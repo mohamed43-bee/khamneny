@@ -1,0 +1,1724 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CopyButton, FileCard, useLocalState } from '@instinct/files';
+import { ANSWERS, DISPLAY, acceptedReady, isAccepted } from './words';
+
+const TZ = 'Africa/Cairo';
+const MAX_GUESSES = 6;
+const WORD_LENGTH = 5;
+
+// ===== TEST MODE ==========================================================
+// Replays are open and nothing is saved: no streak, no coins, no played-today
+// marker. The real saved profile and progress are never written while this is
+// true. Set it to false to put the once-a-day game back, with Fajr rollover
+// and today's word untouched.
+const TEST_MODE = false;
+// ==========================================================================
+
+// Arabic keyboard rows, laid out like the phone keyboard players already know.
+// A key types the letter printed on it, hamza forms included; scoring folds every form
+// to the letter the word list uses, so أ is checked as ا and never marked wrong.
+const RAW_ROWS: string[][] = [
+    ['ض', 'ص', 'ث', 'ق', 'ف', 'غ', 'ع', 'ه', 'خ', 'ح', 'ج'],
+    ['ش', 'س', 'ي', 'ب', 'ل', 'ا', 'ت', 'ن', 'م', 'ك', 'ط'],
+    ['ذ', 'ء', 'ؤ', 'ر', 'ى', 'ة', 'و', 'ز', 'ظ', 'د'],
+];
+const FOLD: Record<string, string> = {
+    'أ': 'ا',
+    'إ': 'ا',
+    'آ': 'ا',
+    'ٱ': 'ا',
+    'ة': 'ه',
+    'ى': 'ي',
+    'ئ': 'ي',
+    'ؤ': 'و',
+};
+const TYPEABLE = new Set(RAW_ROWS.flat().map((label) => FOLD[label] ?? label));
+
+type Mark = 'correct' | 'present' | 'absent';
+type Status = 'playing' | 'won' | 'lost';
+
+const EX_RIGHT: Mark[] = ['correct', 'absent', 'absent', 'absent', 'absent'];
+const EX_WRONG_SPOT: Mark[] = ['absent', 'absent', 'present', 'absent', 'absent'];
+const EX_MISSING: Mark[] = ['absent', 'absent', 'absent', 'absent', 'absent'];
+
+type Progress = { date: string; guesses: string[]; status: Status; hinted: boolean };
+type DayRecord = { won: boolean; guesses: number };
+type Profile = {
+    streak: number;
+    best: number;
+    golden: number;
+    coins: number;
+    solved: number;
+    played: number;
+    lastWin: string;
+    mute: boolean;
+    freezes: number;
+    title: string;
+    double: boolean;
+    name: string;
+    pid: string;
+    history: Record<string, DayRecord>;
+};
+
+const EMPTY_PROGRESS: Progress = { date: '', guesses: [], status: 'playing', hinted: false };
+const START_PROFILE: Profile = {
+    streak: 0,
+    best: 0,
+    name: '',
+    pid: '',
+    history: {},
+    golden: 0,
+    coins: 120,
+    solved: 0,
+    played: 0,
+    lastWin: '',
+    mute: false,
+    freezes: 0,
+    title: 'مبتدئ',
+    double: false,
+};
+
+// ---------- level: XP earned from his own play, never bought ----------
+const XP_PER_DAY = 10;
+const XP_WIN = 25;
+const XP_FIRST_TRY = 15;
+const XP_STREAK_STEP = 5;
+const XP_STREAK_CAP = 25;
+
+// Thresholds: 50, 110, 180, 260, 350, 450, 560, 680, 810, then +10 more on each gap.
+const LEVEL_AT: number[] = (() => {
+    const out: number[] = [];
+    let total = 0;
+    let gap = 50;
+    for (let i = 0; i < 80; i += 1) {
+        total += gap;
+        out.push(total);
+        gap += 10;
+    }
+    return out;
+})();
+
+function xpOf(history: Record<string, DayRecord> | undefined): number {
+    const days = Object.keys(history || {}).sort();
+    const map = history || {};
+    let xp = 0;
+    let run = 0;
+    let prev = '';
+    days.forEach((day) => {
+        const rec = map[day];
+        xp += XP_PER_DAY;
+        if (!rec || !rec.won) {
+            run = 0;
+            prev = day;
+            return;
+        }
+        run = prev && skippedDays(prev, day) === 1 ? run + 1 : 1;
+        xp += XP_WIN;
+        if (rec.guesses === 1) xp += XP_FIRST_TRY;
+        xp += Math.min(XP_STREAK_CAP, XP_STREAK_STEP * run);
+        prev = day;
+    });
+    return xp;
+}
+
+function levelOfXp(xp: number): number {
+    let level = 1;
+    LEVEL_AT.forEach((at) => {
+        if (xp >= at) level += 1;
+    });
+    return level;
+}
+
+// ---------- the streak as a fire score ----------
+// Heat runs 0..1 across the bands, so one flame visibly heats up with the streak.
+const FIRE_STOPS = [
+    { at: 0, h: 30, s: 62, l: 48 },
+    { at: 1, h: 30, s: 70, l: 62 },
+    { at: 3, h: 30, s: 78, l: 70 },
+    { at: 6, h: 30, s: 85, l: 78 },
+    { at: 10, h: 32, s: 92, l: 88 },
+];
+
+function fireColor(streak: number): string {
+    const n = Math.max(0, streak);
+    if (n >= 10) {
+        const top = FIRE_STOPS[4];
+        return `hsl(${top.h} ${top.s}% ${top.l}%)`;
+    }
+    for (let i = 0; i < FIRE_STOPS.length - 1; i += 1) {
+        const a = FIRE_STOPS[i];
+        const b = FIRE_STOPS[i + 1];
+        if (n >= a.at && n <= b.at) {
+            const t = b.at === a.at ? 0 : (n - a.at) / (b.at - a.at);
+            const hue = b.h < a.h ? a.h + (b.h - 360 - a.h) * t : a.h + (b.h - a.h) * t;
+            const sat = a.s + (b.s - a.s) * t;
+            const lig = a.l + (b.l - a.l) * t;
+            return `hsl(${((hue % 360) + 360) % 360} ${sat}% ${lig}%)`;
+        }
+    }
+    return 'hsl(30 70% 62%)';
+}
+
+function fireTitle(streak: number): string {
+    if (streak >= 10) return 'أسطوري';
+    if (streak >= 6) return 'جامد أوي';
+    if (streak >= 3) return 'جامد';
+    return '';
+}
+
+// The flame grows in real steps: taller at each band, and the shape itself changes.
+function flameStep(streak: number) {
+    if (streak >= 10) return { shape: 'tall' as const, px: 40 };
+    if (streak >= 6) return { shape: 'double' as const, px: 30 };
+    if (streak >= 3) return { shape: 'double' as const, px: 22 };
+    if (streak >= 1) return { shape: 'single' as const, px: 16 };
+    return { shape: 'off' as const, px: 14 };
+}
+
+const FLAME_BOX: Record<string, [number, number]> = {
+    single: [16, 22],
+    double: [30, 22],
+    tall: [22, 40],
+    off: [16, 22],
+};
+
+const FLAME_PATH: Record<string, string> = {
+    single: 'M8 1C9.6 6 13.6 8.6 13.6 14.2 13.6 18.6 11.2 21 8 21 4.8 21 2.4 18.6 2.4 14.2 2.4 8.6 6.4 6 8 1Z',
+    off: 'M8 1C9.6 6 13.6 8.6 13.6 14.2 13.6 18.6 11.2 21 8 21 4.8 21 2.4 18.6 2.4 14.2 2.4 8.6 6.4 6 8 1Z',
+    double:
+        'M11 1C13 6.4 19.6 9.2 19.6 14.6 19.6 18.8 16.4 21 11 21 5.6 21 2.4 18.8 2.4 14.6 2.4 9.2 9 6.4 11 1Z M24.6 5.6C25.9 9 29.4 10.8 29.4 15 29.4 18.6 27.2 21 24.6 21 22 21 19.8 18.6 19.8 15 19.8 10.8 23.3 9 24.6 5.6Z',
+    tall:
+        'M11 1C14.4 10 20 14.2 20 24.2 20 33 16.2 39 11 39 5.8 39 2 33 2 24.2 2 14.2 7.6 10 11 1Z',
+};
+
+const FLAME_CORE: Record<string, string> = {
+    single: 'M8 10.4C9.2 13.4 10.6 14.8 10.6 17 10.6 19.2 9.4 20.4 8 20.4 6.6 20.4 5.4 19.2 5.4 17 5.4 14.8 6.8 13.4 8 10.4Z',
+    off: 'M8 10.4C9.2 13.4 10.6 14.8 10.6 17 10.6 19.2 9.4 20.4 8 20.4 6.6 20.4 5.4 19.2 5.4 17 5.4 14.8 6.8 13.4 8 10.4Z',
+    double:
+        'M11 11C12.8 14.6 15.4 16.4 15.4 18.6 15.4 20.4 13.6 21 11 21 8.4 21 6.6 20.4 6.6 18.6 6.6 16.4 9.2 14.6 11 11Z M24.6 12.6C25.6 15 27.4 16.2 27.4 17.8 27.4 19.4 26.2 20.2 24.6 20.2 23 20.2 21.8 19.4 21.8 17.8 21.8 16.2 23.6 15 24.6 12.6Z',
+    tall:
+        'M11 14C13.2 19.6 15.6 22.4 15.6 27.4 15.6 32.4 13.6 35.6 11 35.6 8.4 35.6 6.4 32.4 6.4 27.4 6.4 22.4 8.8 19.6 11 14Z',
+};
+
+function FireScore({ streak, showTitle = false, scale = 1 }: { streak: number; showTitle?: boolean; scale?: number }) {
+    const n = Math.max(0, streak);
+    const step = flameStep(n);
+    const color = n === 0 ? 'rgba(245,218,191,0.38)' : fireColor(n);
+    const title = fireTitle(n);
+    const height = Math.max(8, Math.round(step.px * scale));
+    const [bw, bh] = FLAME_BOX[step.shape];
+    const width = Math.round((height * bw) / bh);
+    const glow =
+        step.shape === 'tall'
+            ? `drop-shadow(0 0 5px ${color}) drop-shadow(0 0 12px ${color})`
+            : n > 0
+              ? `drop-shadow(0 0 3px ${color})`
+              : 'none';
+    return (
+        <span className="wg-fire" style={{ color }}>
+            <svg
+                width={width}
+                height={height}
+                viewBox={`0 0 ${bw} ${bh}`}
+                aria-hidden="true"
+                style={{ filter: glow, overflow: 'visible' }}
+            >
+                <path d={FLAME_PATH[step.shape]} fill="currentColor" />
+                <path d={FLAME_CORE[step.shape]} fill="#6C151E" opacity={n >= 10 ? 0.22 : 0.34} />
+            </svg>
+            <b style={{ fontSize: `${Math.max(10, Math.round(height * 0.6))}px` }}>{n}</b>
+            {showTitle && title ? <em style={{ fontSize: `${Math.max(9, Math.round(height * 0.26))}px` }}>{title}</em> : null}
+        </span>
+    );
+}
+
+// Small yellow circle with the level number, next to a player's name.
+function LevelBadge({ level }: { level: number }) {
+    return <span className="wg-lvl">{Math.max(1, level)}</span>;
+}
+
+// The share text always ends with the game link.
+const SHARE_LINK = 'https://mohamed43-bee.github.io/kelma/';
+
+// Global leaderboard storage. Leave both empty to keep the board on this device only.
+// Supabase project: Project URL and the public anon key (Settings -> API).
+const SCORES_API = {
+    url: 'https://uahsbtuntnjikokdfjvu.supabase.co',
+    key: 'sb_publishable_13oZX2Ryh9z_0-t4aoU1vQ_5y7yt9QH',
+};
+
+type ScoreRow = { id: string; name: string; streak: number; guesses: number; day: string; level?: number };
+
+// The level column is added by one SQL line on his side; until it exists the board
+// and the saves fall back to rows without it instead of failing.
+let scoresHaveLevel = true;
+
+function makeId(): string {
+    try {
+        const c = globalThis.crypto as Crypto | undefined;
+        if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+    } catch {
+        /* older browsers */
+    }
+    return `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function scoresUrl(day: string, withLevel: boolean): string {
+    const cols = `id,name,streak,guesses,day${withLevel ? ',level' : ''}`;
+    // Only today's rows: the board ranks everyone on the same day's word.
+    return `${SCORES_API.url}/rest/v1/scores?select=${cols}&day=eq.${day}&order=created_at.desc&limit=500`;
+}
+
+function newestPerPlayer(rows: ScoreRow[]): ScoreRow[] {
+    const seen = new Set<string>();
+    const newest = rows.filter((row) => {
+        if (seen.has(row.id)) return false;
+        seen.add(row.id);
+        return true;
+    });
+    newest.sort((a, b) => b.streak - a.streak || a.guesses - b.guesses);
+    return newest.slice(0, 20);
+}
+
+async function fetchScores(day: string): Promise<ScoreRow[]> {
+    if (!SCORES_API.url || !SCORES_API.key) return [];
+    const headers = { apikey: SCORES_API.key, Authorization: `Bearer ${SCORES_API.key}` };
+    let res = await fetch(scoresUrl(day, scoresHaveLevel), { headers });
+    if (!res.ok && scoresHaveLevel) {
+        scoresHaveLevel = false;
+        res = await fetch(scoresUrl(day, false), { headers });
+    }
+    if (!res.ok) throw new Error(`read ${res.status}`);
+    return newestPerPlayer((await res.json()) as ScoreRow[]);
+}
+
+// The name reaches the board as soon as it changes, not only with the next score.
+async function pushName(device: string, name: string): Promise<void> {
+    if (!SCORES_API.url || !SCORES_API.key) return;
+    try {
+        await fetch(`${SCORES_API.url}/rest/v1/rpc/set_player_name`, {
+            method: 'POST',
+            headers: {
+                apikey: SCORES_API.key,
+                Authorization: `Bearer ${SCORES_API.key}`,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ p_device: device, p_name: name }),
+        });
+    } catch {
+        /* the name still saves on the device */
+    }
+}
+
+// The daily counter stays hidden until this is flipped to true.
+const PUBLIC_STATS = false;
+
+type DayCounter = { entered: number; solved: number };
+
+async function loadDayCounter(day: string): Promise<DayCounter | null> {
+    if (!SCORES_API.url || !SCORES_API.key) return null;
+    const res = await fetch(`${SCORES_API.url}/rest/v1/days?day=eq.${day}&select=entered,solved`, {
+        headers: { apikey: SCORES_API.key, Authorization: `Bearer ${SCORES_API.key}` },
+    });
+    if (!res.ok) return null;
+    const rows = (await res.json()) as DayCounter[];
+    return rows[0] ?? { entered: 0, solved: 0 };
+}
+
+async function loadDayOverride(day: string): Promise<string> {
+    if (!SCORES_API.url || !SCORES_API.key) return '';
+    const res = await fetch(`${SCORES_API.url}/rest/v1/words?day=eq.${day}&select=word`, {
+        headers: { apikey: SCORES_API.key, Authorization: `Bearer ${SCORES_API.key}` },
+    });
+    if (!res.ok) return '';
+    const rows = (await res.json()) as { word: string }[];
+    return rows[0]?.word ?? '';
+}
+
+// One entry per device per day: the database decides whether to count it.
+async function postEntry(day: string, device: string, won: boolean): Promise<void> {
+    if (!SCORES_API.url || !SCORES_API.key) return;
+    const headers = { apikey: SCORES_API.key, Authorization: `Bearer ${SCORES_API.key}`, 'Content-Type': 'application/json' };
+    const body = JSON.stringify({ p_day: day, p_device: device, p_won: won });
+    // Only the checked function is called: it validates the day inside the database.
+    await fetch(`${SCORES_API.url}/rest/v1/rpc/enter_day_checked`, { method: 'POST', headers, body });
+}
+
+// The admin code is checked inside the database function, never in this page.
+async function adminSetWord(code: string, day: string, word: string): Promise<{ ok: boolean; message: string }> {
+    if (!SCORES_API.url || !SCORES_API.key) return { ok: false, message: 'محتاج توصيل قاعدة البيانات الأول' };
+    const res = await fetch(`${SCORES_API.url}/rest/v1/rpc/admin_set_word`, {
+        method: 'POST',
+        headers: { apikey: SCORES_API.key, Authorization: `Bearer ${SCORES_API.key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_code: code, p_day: day, p_word: word }),
+    });
+    if (!res.ok) return { ok: false, message: 'الكود غلط أو العملية اترفضت' };
+    const out = (await res.json()) as { ok?: boolean; message?: string } | null;
+    if (out && out.ok) return { ok: true, message: 'تم' };
+    // The function answers in English; the page only ever shows Arabic.
+    const raw = (out && out.message ? out.message : '').trim();
+    const message = /code/i.test(raw)
+        ? 'الكود غلط'
+        : /word|length|حرف/i.test(raw)
+          ? 'الكلمة لازم خمسة حروف من غير تشكيل'
+          : /day|date/i.test(raw)
+            ? 'التاريخ مش مظبوط'
+            : 'العملية اترفضت';
+    return { ok: false, message };
+}
+
+type SaveResult = 'saved' | 'rejected' | 'failed';
+
+// The database writes the row itself and works out streak and level from that
+// player's own rows. There is no client-side insert any more: when the function
+// refuses or the network drops, the score simply is not on the board and the
+// player is told so.
+async function pushScore(row: ScoreRow): Promise<SaveResult> {
+    if (!SCORES_API.url || !SCORES_API.key) return 'failed';
+    try {
+        const rpc = await fetch(`${SCORES_API.url}/rest/v1/rpc/submit_score`, {
+            method: 'POST',
+            headers: {
+                apikey: SCORES_API.key,
+                Authorization: `Bearer ${SCORES_API.key}`,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ p_device: row.id, p_name: row.name, p_day: row.day, p_guesses: row.guesses }),
+        });
+        if (!rpc.ok) return 'failed';
+        const out = (await rpc.json().catch(() => null)) as { ok?: boolean } | null;
+        return out && out.ok ? 'saved' : 'rejected';
+    } catch {
+        return 'failed';
+    }
+}
+
+// ---------- text handling ----------
+
+const DIACRITICS = /[\u064B-\u065F\u0670\u0640]/g;
+
+function normalise(input: string): string {
+    return input
+        .replace(DIACRITICS, '')
+        .replace(/[\u0623\u0625\u0622\u0671]/g, 'ا')
+        .replace(/\u0629/g, 'ه')
+        .replace(/\u0649/g, 'ي')
+        .replace(/\u0624/g, 'و')
+        .replace(/\u0626/g, 'ي');
+}
+
+function hashOf(text: string): number {
+    let h = 2166136261;
+    for (let i = 0; i < text.length; i += 1) {
+        h ^= text.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+}
+
+function scoreGuess(guess: string, answer: string): Mark[] {
+    // Both sides are folded first: أ إ آ count as ا, ئ as ي, ة as ه, ى as ي.
+    const typed = normalise(guess).split('');
+    const target = normalise(answer).split('');
+    const marks: Mark[] = new Array(WORD_LENGTH).fill('absent');
+    const pool: (string | null)[] = target.slice();
+    for (let i = 0; i < WORD_LENGTH; i += 1) {
+        if (typed[i] === target[i]) {
+            marks[i] = 'correct';
+            pool[i] = null;
+        }
+    }
+    for (let i = 0; i < WORD_LENGTH; i += 1) {
+        if (marks[i] === 'correct') continue;
+        const at = pool.indexOf(typed[i]);
+        if (at >= 0) {
+            marks[i] = 'present';
+            pool[at] = null;
+        }
+    }
+    return marks;
+}
+
+// ---------- Cairo calendar ----------
+
+function cairoParts(date = new Date()) {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: TZ,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23',
+    }).formatToParts(date);
+    const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? '0';
+    return {
+        year: pick('year'),
+        month: pick('month'),
+        day: pick('day'),
+        hour: Number(pick('hour')),
+        minute: Number(pick('minute')),
+        second: Number(pick('second')),
+    };
+}
+
+function dayKey(date = new Date()): string {
+    const p = cairoParts(date);
+    return `${p.year}-${p.month}-${p.day}`;
+}
+
+function shiftDay(key: string, days: number): string {
+    const [y, m, d] = key.split('-').map(Number);
+    const moved = new Date(Date.UTC(y, m - 1, d + days));
+    return `${moved.getUTCFullYear()}-${String(moved.getUTCMonth() + 1).padStart(2, '0')}-${String(
+        moved.getUTCDate(),
+    ).padStart(2, '0')}`;
+}
+
+// ---------- Cairo Fajr (Egyptian General Authority of Survey, 19.5°) ----------
+// The daily word starts at Fajr, so the day boundary is computed here instead of
+// using midnight. No network call: solar declination and the equation of time
+// give Fajr for any date, and Intl resolves Egypt's DST.
+
+const CAIRO_LAT = 30.0444;
+const CAIRO_LNG = 31.2357;
+const FAJR_ANGLE = 19.5;
+
+const rad = (value: number) => (value * Math.PI) / 180;
+const deg = (value: number) => (value * 180) / Math.PI;
+
+function julianDay(year: number, month: number, day: number): number {
+    let y = year;
+    let m = month;
+    if (m <= 2) {
+        y -= 1;
+        m += 12;
+    }
+    const a = Math.floor(y / 100);
+    const b = 2 - a + Math.floor(a / 4);
+    return Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + day + b - 1524.5;
+}
+
+function sunAt(jd: number): { decl: number; eqt: number } {
+    const t = (jd - 2451545.0) / 36525;
+    const l0 = (280.46646 + t * (36000.76983 + 0.0003032 * t)) % 360;
+    const m = 357.52911 + t * (35999.05029 - 0.0001537 * t);
+    const e = 0.016708634 - t * (0.000042037 + 0.0000001267 * t);
+    const c =
+        Math.sin(rad(m)) * (1.914602 - t * (0.004817 + 0.000014 * t)) +
+        Math.sin(rad(2 * m)) * (0.019993 - 0.000101 * t) +
+        Math.sin(rad(3 * m)) * 0.000289;
+    const omega = 125.04 - 1934.136 * t;
+    const lambda = l0 + c - 0.00569 - 0.00478 * Math.sin(rad(omega));
+    const eps0 = 23 + (26 + (21.448 - t * (46.815 + t * (0.00059 - t * 0.001813))) / 60) / 60;
+    const eps = eps0 + 0.00256 * Math.cos(rad(omega));
+    const decl = deg(Math.asin(Math.sin(rad(eps)) * Math.sin(rad(lambda))));
+    const y = Math.tan(rad(eps / 2)) ** 2;
+    const eqt =
+        4 *
+        deg(
+            y * Math.sin(2 * rad(l0)) -
+                2 * e * Math.sin(rad(m)) +
+                4 * e * y * Math.sin(rad(m)) * Math.cos(2 * rad(l0)) -
+                0.5 * y * y * Math.sin(4 * rad(l0)) -
+                1.25 * e * e * Math.sin(2 * rad(m)),
+        );
+    return { decl, eqt };
+}
+
+/** The instant Fajr happens in Cairo on the given Cairo calendar date. */
+function fajrInstant(key: string): Date {
+    const [year, month, day] = key.split('-').map(Number);
+    const base = Date.UTC(year, month - 1, day);
+    const jd = julianDay(year, month, day);
+    let hours = 0;
+    for (let pass = 0; pass < 2; pass += 1) {
+        const { decl, eqt } = sunAt(jd + hours / 24);
+        const cosH =
+            (-Math.sin(rad(FAJR_ANGLE)) - Math.sin(rad(CAIRO_LAT)) * Math.sin(rad(decl))) /
+            (Math.cos(rad(CAIRO_LAT)) * Math.cos(rad(decl)));
+        const hourAngle = deg(Math.acos(Math.min(1, Math.max(-1, cosH))));
+        hours = 12 - eqt / 60 - CAIRO_LNG / 15 - hourAngle / 15;
+    }
+    return new Date(base + hours * 3600 * 1000);
+}
+
+/** The word of the day is the one whose Fajr has already passed in Cairo. */
+function wordDayKey(now = new Date()): string {
+    const key = dayKey(now);
+    return now.getTime() >= fajrInstant(key).getTime() ? key : shiftDay(key, -1);
+}
+
+function secondsToNextFajr(now = new Date()): number {
+    const key = dayKey(now);
+    const todays = fajrInstant(key);
+    const next = now.getTime() < todays.getTime() ? todays : fajrInstant(shiftDay(key, 1));
+    return Math.max(0, Math.round((next.getTime() - now.getTime()) / 1000));
+}
+
+function two(n: number): string {
+    return String(n).padStart(2, '0');
+}
+
+function clockText(seconds: number): string {
+    const s = Math.max(0, seconds);
+    return `${two(Math.floor(s / 3600))}:${two(Math.floor((s % 3600) / 60))}:${two(s % 60)}`;
+}
+
+function wordIndexFor(key: string): number {
+    return hashOf(`klima:${key}`) % ANSWERS.length;
+}
+
+// ---------- sound ----------
+
+function useBeeper(muted: boolean) {
+    const ctxRef = useRef<AudioContext | null>(null);
+
+    const context = useCallback((): AudioContext | null => {
+        if (typeof window === 'undefined') return null;
+        const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!Ctor) return null;
+        if (!ctxRef.current) ctxRef.current = new Ctor();
+        return ctxRef.current;
+    }, []);
+
+    return useCallback(
+        (notes: { hz: number; at: number; length: number }[], wave: OscillatorType = 'sine', volume = 0.07) => {
+            if (muted) return;
+            const ctx = context();
+            if (!ctx) return;
+            if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+            const base = ctx.currentTime;
+            notes.forEach(({ hz, at, length }) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = wave;
+                osc.frequency.value = hz;
+                const start = base + at;
+                gain.gain.setValueAtTime(0.0001, start);
+                gain.gain.exponentialRampToValueAtTime(volume, start + Math.min(0.004, length / 3));
+                gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(start);
+                osc.stop(start + length + 0.03);
+            });
+        },
+        [context, muted],
+    );
+}
+
+const TAP = [{ hz: 920, at: 0, length: 0.023 }];
+const DELETE_TAP = [{ hz: 610, at: 0, length: 0.028 }];
+const SUBMIT = [
+    { hz: 420, at: 0, length: 0.085 },
+    { hz: 620, at: 0.065, length: 0.1 },
+];
+const WIN = [
+    { hz: 523, at: 0, length: 0.12 },
+    { hz: 659, at: 0.11, length: 0.12 },
+    { hz: 784, at: 0.22, length: 0.16 },
+    { hz: 1046, at: 0.36, length: 0.26 },
+];
+const LOSS = [
+    { hz: 300, at: 0, length: 0.16 },
+    { hz: 220, at: 0.14, length: 0.28 },
+];
+
+// ---------- shop ----------
+
+type ShopItem = { id: 'freeze' | 'hint' | 'double'; name: string; price: number; detail: string };
+
+const SHOP: ShopItem[] = [
+    { id: 'freeze', name: 'تجميد السلسلة', price: 40, detail: 'يحافظ على سلسلتك لو فوّت يوم.' },
+    { id: 'hint', name: 'تلميح أول حرف', price: 60, detail: 'يفتح أول حرف من كلمة النهاردة.' },
+    { id: 'double', name: 'دبل الكوينز', price: 50, detail: 'مكافأة الحل النهاردة تبقى الضعف.' },
+];
+
+// ---------- small pieces ----------
+
+const SHOP_ART: Record<ShopItem['id'] | 'shop', React.ReactNode> = {
+    shop: <><path d="M5 8h14l1.5 13h-17L5 8Z" /><path d="M9 10V6a3 3 0 0 1 6 0v4" /></>,
+    freeze: <path d="M12 2v20M3.3 7l17.4 10M3.3 17 20.7 7M9 4l3 3 3-3M9 20l3-3 3 3M4 10l4.3-1.2L7.1 4.5M17 19.5l-1.3-4.3 4.3-1.2M4 14l4.3 1.2L7 19.5M17 4.5l-1.3 4.3L20 10" />,
+    hint: <><path d="M8.5 16v-2A6 6 0 1 1 15.5 14v2h-7Z" /><path d="M9 19h6m-5 3h4" /></>,
+    double: <path d="m13.5 2-9 12H11l-.5 8 9-12H13l.5-8Z" />,
+};
+
+const BADGE_ART: Record<string, React.ReactNode> = {
+    'أول كلمة': (
+        <>
+            <circle cx="12" cy="9" r="5" />
+            <path d="m9.4 13.4-1.4 7.1L12 18l4 2.5-1.4-7.1" />
+        </>
+    ),
+    '٣ أيام': <path d="M12 3c3 4 5.5 6.2 5.5 9.4A5.5 5.5 0 0 1 12 18a5.5 5.5 0 0 1-5.5-5.6C6.5 9.2 9 7 12 3Z" />,
+    'أسبوع كامل': (
+        <>
+            <rect x="3.5" y="5" width="17" height="15" rx="3" />
+            <path d="M8 3v4m8-4v4M3.5 10h17" />
+            <path d="m9 15 2 2 4-4" />
+        </>
+    ),
+    'من أول محاولة': <path d="m13.5 2-9 12H11l-.5 8 9-12H13l.5-8Z" />,
+    '١٠ من أول محاولة': (
+        <>
+            <path d="m7 3 5 4 5-4v6a5 5 0 0 1-10 0V3Z" />
+            <path d="M7 5H4.5v2.5A3.5 3.5 0 0 0 8 11" />
+            <path d="M17 5h2.5v2.5A3.5 3.5 0 0 1 16 11" />
+            <path d="M12 14v4m-3 3h6" />
+        </>
+    ),
+};
+
+function BadgeIcon({ name, off }: { name: string; off: boolean }) {
+    return (
+        <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className={off ? 'is-off' : undefined}
+        >
+            {BADGE_ART[name] ?? null}
+        </svg>
+    );
+}
+
+function ShopIcon({ name, size = 24 }: { name: keyof typeof SHOP_ART; size?: number }) {
+    return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{SHOP_ART[name]}</svg>;
+}
+
+function skippedDays(last: string, current: string): number {
+    return last ? Math.max(0, Math.round((Date.parse(current) - Date.parse(last)) / 86400000) - 1) : 0;
+}
+
+function Tiles({ guess, marks }: { guess: string; marks?: Mark[] }) {
+    const letters = guess.padEnd(WORD_LENGTH, ' ').split('').slice(0, WORD_LENGTH);
+    return (
+        <div className="wg-row">
+            {letters.map((letter, index) => (
+                <div
+                    key={index}
+                    className={`wg-tile${marks ? ` is-${marks[index]}` : ''}${letter === ' ' ? ' is-empty' : ''}`}
+                    style={marks ? { animationDelay: `${index * 70}ms` } : undefined}
+                >
+                    {letter === ' ' ? '' : letter}
+                </div>
+            ))}
+        </div>
+    );
+}
+
+// One frame for every panel: backdrop, card, title row, close button.
+function ModalCard({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+    return (
+        <div className="wg-modal" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
+            <div className="wg-modal-card" onClick={(event) => event.stopPropagation()}>
+                <div className="wg-modal-top">
+                    <span className="wg-modal-title">{title}</span>
+                    <button type="button" className="wg-icon" onClick={onClose} aria-label="إغلاق">
+                        ✕
+                    </button>
+                </div>
+                {children}
+            </div>
+        </div>
+    );
+}
+
+const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+const DOW = ['س', 'ح', 'ن', 'ث', 'ر', 'خ', 'ج'];
+
+function MonthCalendar({
+    today,
+    history,
+    offset,
+    onShift,
+}: {
+    today: string;
+    history: Record<string, DayRecord>;
+    offset: number;
+    onShift: (next: number) => void;
+}) {
+    const [year0, month0] = today.split('-').map(Number);
+    const first = new Date(Date.UTC(year0, month0 - 1 + offset, 1));
+    const year = first.getUTCFullYear();
+    const month = first.getUTCMonth();
+    const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    const lead = (first.getUTCDay() + 1) % 7;
+    const keyOf = (day: number) =>
+        `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const cells: number[] = [
+        ...Array.from({ length: lead }, () => 0),
+        ...Array.from({ length: days }, (_, index) => index + 1),
+    ];
+    return (
+        <div className="wg-cal">
+            <div className="wg-cal-top">
+                <button type="button" onClick={() => onShift(offset + 1)} aria-label="الشهر اللي بعده">
+                    ›
+                </button>
+                <b>
+                    {MONTHS[month]} {year}
+                </b>
+                <button type="button" onClick={() => onShift(offset - 1)} aria-label="الشهر اللي فات">
+                    ‹
+                </button>
+            </div>
+            <div className="wg-cal-grid">
+                {DOW.map((day) => (
+                    <span key={day} className="wg-cal-dow">
+                        {day}
+                    </span>
+                ))}
+                {cells.map((day, index) => {
+                    if (!day) return <span key={`blank-${index}`} className="wg-cal-cell is-empty" />;
+                    const record = history[keyOf(day)];
+                    const state = record ? (record.won ? 'is-won' : 'is-lost') : '';
+                    return (
+                        <span key={keyOf(day)} className={`wg-cal-cell ${state}`} title={keyOf(day)}>
+                            {day}
+                        </span>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
+// ---------- the page ----------
+
+export function App() {
+    const useStored = (typeof useLocalState === 'function'
+        ? useLocalState
+        : (key: string, initial: unknown) => {
+              const [value, setValue] = useState(initial);
+              return [value, setValue, { ready: true, message: '' }] as unknown[];
+          }) as (
+        key: string,
+        initial: unknown,
+    ) => [any, (next: any) => void, { ready: boolean; message: string }];
+
+    const [progress, setSavedProgress, progressSaved] = useStored('klima.progress.v2', EMPTY_PROGRESS);
+    const [profile, setSavedProfile] = useStored('klima.profile.v2', START_PROFILE);
+    // Test mode keeps its own copies in memory, so the saved ones never move.
+    const [testProgress, setTestProgress] = useState<Progress>(EMPTY_PROGRESS);
+    const [testProfile, setTestProfile] = useState<Profile>(START_PROFILE);
+    const [round, setRound] = useState(0);
+
+    const today = wordDayKey();
+    // Test rounds walk on to the next word so a replay is a real round.
+    const answerIndex = (wordIndexFor(today) + (TEST_MODE ? round : 0)) % ANSWERS.length;
+
+    const [draft, setDraft] = useState('');
+    const draftRef = useRef('');
+    const [modal, setModal] = useState<'help' | 'stats' | 'hint' | 'settings' | 'shop' | 'board' | null>(null);
+    const [peek, setPeek] = useState(false);
+    const [shopMessage, setShopMessage] = useState('');
+    const [lbTab, setLbTab] = useState<'all' | 'me'>('me');
+    const [lbRows, setLbRows] = useState<ScoreRow[] | null>(null);
+    const [lbError, setLbError] = useState('');
+    const [calOffset, setCalOffset] = useState(0);
+    const [nameDraft, setNameDraft] = useState('');
+    const [adminOpen, setAdminOpen] = useState(false);
+    const [adminCode, setAdminCode] = useState('');
+    const [adminMsg, setAdminMsg] = useState('');
+    const [adminWord, setAdminWord] = useState('');
+    const [wordOverride, setWordOverride] = useState('');
+    // Nothing is scored until today's word has come back from the server.
+    const [wordLoaded, setWordLoaded] = useState(false);
+    // The guess dictionary is its own file, fetched after the first paint.
+    const [dictReady, setDictReady] = useState(() => acceptedReady());
+    const [counter, setCounter] = useState<{ entered: number; solved: number } | null>(null);
+
+    // A word set from the admin panel wins over the built-in pick for today.
+    const overrideWord = wordOverride.trim();
+    const answer = overrideWord.length === WORD_LENGTH ? normalise(overrideWord) : ANSWERS[answerIndex];
+    const answerDisplay = overrideWord.length === WORD_LENGTH ? overrideWord : DISPLAY[answerIndex];
+    const shopButton = useRef<HTMLButtonElement>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [shake, setShake] = useState(0);
+    const [toast, setToast] = useState<{ id: number; text: string; tone: 'info' | 'win' | 'bad' } | null>(null);
+    const [secondsLeft, setSecondsLeft] = useState(() => secondsToNextFajr());
+
+    const savedProgress = TEST_MODE ? testProgress : progress;
+    const savedProfile = TEST_MODE ? testProfile : profile;
+    const writeProgress = useCallback(
+        (next: Progress) => {
+            if (TEST_MODE) setTestProgress(next);
+            else setSavedProgress(next);
+        },
+        [],
+    );
+    const writeProfile = useCallback(
+        (next: Profile) => {
+            if (TEST_MODE) setTestProfile(next);
+            else setSavedProfile(next);
+        },
+        [],
+    );
+    const stored: Progress = savedProgress && typeof savedProgress === 'object' ? savedProgress : EMPTY_PROGRESS;
+    const state: Progress = stored.date === today ? stored : { ...EMPTY_PROGRESS, date: today };
+    const me: Profile = { ...START_PROFILE, ...(savedProfile && typeof savedProfile === 'object' ? savedProfile : {}) };
+
+    const beep = useBeeper(Boolean(me.mute));
+
+    const playing = state.status === 'playing';
+    const guesses = state.guesses ?? [];
+
+    // First visit on a device: show «إزاي تلعب» once, then remember it.
+    useEffect(() => {
+        try {
+            if (localStorage.getItem('kelma-help-seen')) return;
+            setModal('help');
+            localStorage.setItem('kelma-help-seen', '1');
+        } catch {
+            /* storage blocked: leave the game as it is */
+        }
+    }, []);
+
+    // Roll the day over at Cairo Fajr.
+    useEffect(() => {
+        if (!progressSaved.ready) return;
+        if (stored.date === today) return;
+        writeProgress({ ...EMPTY_PROGRESS, date: today });
+        draftRef.current = '';
+        setDraft('');
+    }, [progressSaved.ready, stored.date, today, writeProgress]);
+
+    useEffect(() => {
+        const id = setInterval(() => setSecondsLeft(secondsToNextFajr()), 1000);
+        return () => clearInterval(id);
+    }, []);
+
+    // The guess dictionary is a separate file so the page paints without it.
+    useEffect(() => {
+        if (dictReady) return;
+        const script = document.createElement('script');
+        // index.html names the dictionary file, so a renamed build still loads it.
+        script.src = (window as any).__KELMA_DICT__ || 'dict.js';
+        script.async = true;
+        script.onload = () => setDictReady(acceptedReady());
+        script.onerror = () => setToast({ id: Date.now(), text: 'مش قادر أحمّل قايمة الكلمات. اعمل تحديث للصفحة.', tone: 'bad' });
+        document.head.appendChild(script);
+        return () => {
+            script.onload = null;
+            script.onerror = null;
+        };
+    }, [dictReady]);
+
+    // Today's word can be overridden from the admin panel; otherwise the built-in pick stands.
+    useEffect(() => {
+        let alive = true;
+        setWordLoaded(false);
+        loadDayOverride(today)
+            .then((word) => {
+                if (alive && word) setWordOverride(word);
+            })
+            .catch(() => undefined)
+            .finally(() => {
+                if (alive) setWordLoaded(true);
+            });
+        return () => {
+            alive = false;
+        };
+    }, [today]);
+
+    // The daily counter is read only when someone is allowed to see it.
+    useEffect(() => {
+        if (!PUBLIC_STATS && !adminOpen) return;
+        let alive = true;
+        loadDayCounter(today)
+            .then((row) => {
+                if (alive && row) setCounter(row);
+            })
+            .catch(() => undefined);
+        return () => {
+            alive = false;
+        };
+    }, [today, adminOpen]);
+
+    useEffect(() => {
+        if (modal !== 'board' || lbTab !== 'all') return;
+        let alive = true;
+        setLbError('');
+        fetchScores(today)
+            .then((rows) => {
+                if (alive) setLbRows(rows);
+            })
+            .catch((error: Error) => {
+                if (alive) setLbError(error.message || 'مش قادر أجيب النتايج');
+            });
+        return () => {
+            alive = false;
+        };
+    }, [modal, lbTab, today]);
+
+    useEffect(() => {
+        if (!toast) return;
+        const id = setTimeout(() => setToast(null), 4200);
+        return () => clearTimeout(id);
+    }, [toast]);
+
+    const say = useCallback((text: string, tone: 'info' | 'win' | 'bad' = 'info') => {
+        setToast({ id: Date.now(), text, tone });
+    }, []);
+
+    const letterMarks = useMemo(() => {
+        const best: Record<string, Mark> = {};
+        const rank: Record<Mark, number> = { absent: 0, present: 1, correct: 2 };
+        guesses.forEach((guess) => {
+            scoreGuess(guess, answer).forEach((mark, index) => {
+                // Colour the key the fold points at, so أ lights up ا as well.
+                const letter = normalise(guess[index] ?? '');
+                if (!letter) return;
+                if (!best[letter] || rank[mark] > rank[best[letter]]) best[letter] = mark;
+            });
+        });
+        return best;
+    }, [guesses, answer]);
+
+    const finish = useCallback(
+        (won: boolean, usedGuesses: string[]) => {
+            const attempts = usedGuesses.length;
+            const firstTry = won && attempts === 1;
+            const gap = skippedDays(me.lastWin, today);
+            const canContinue = Boolean(me.lastWin) && me.lastWin <= today && gap <= me.freezes;
+            const spentFreezes = won && canContinue ? gap : 0;
+            const nextStreak = won ? (canContinue ? me.streak + 1 : 1) : me.streak;
+            const reward = won ? 20 + (MAX_GUESSES - attempts) * 5 : 5;
+            const coins = me.coins + (me.double ? reward * 2 : reward);
+            const pid = me.pid || makeId();
+            const nextHistory = { ...(me.history || {}), [today]: { won, guesses: attempts } };
+            writeProfile({
+                ...me,
+                pid,
+                streak: nextStreak,
+                best: Math.max(me.best || 0, nextStreak),
+                golden: me.golden + (firstTry ? 1 : 0),
+                coins,
+                solved: me.solved + (won ? 1 : 0),
+                played: me.played + 1,
+                lastWin: won ? today : me.lastWin,
+                freezes: me.freezes - spentFreezes,
+                double: false,
+                history: nextHistory,
+            });
+            if (!TEST_MODE) postEntry(today, pid, won).catch(() => undefined);
+            if (won && !TEST_MODE) {
+                pushScore({
+                    id: pid,
+                    name: (me.name || 'لاعب').slice(0, 14),
+                    streak: nextStreak,
+                    guesses: attempts,
+                    day: today,
+                    level: levelOfXp(xpOf(nextHistory)),
+                })
+                    .then((result) => {
+                        if (result === 'failed') {
+                            say('النتيجة محفوظة على الجهاز، بس مش قادر أوصلها للسيرفر دلوقتي.', 'bad');
+                        }
+                    })
+                    .catch(() => undefined);
+            }
+            writeProgress({ date: today, guesses: usedGuesses, status: won ? 'won' : 'lost', hinted: state.hinted });
+            if (won) {
+                beep(WIN);
+                say(`صح! الإجابة كانت ${answerDisplay}. +${me.double ? reward * 2 : reward} كوينز`, 'win');
+            } else {
+                beep(LOSS);
+                say(`الإجابة كانت ${answerDisplay}`, 'bad');
+            }
+        },
+        [answerDisplay, beep, me, writeProfile, writeProgress, say, state.hinted, today],
+    );
+
+    const submit = useCallback(() => {
+        if (!playing || !wordLoaded || !dictReady) return;
+        beep(SUBMIT, 'triangle', 0.10);
+        const draft = draftRef.current;
+        const word = normalise(draft);
+        if (draft.length < WORD_LENGTH) {
+            setShake((n) => n + 1);
+            setError(`لسه ناقص ${WORD_LENGTH - draft.length} حروف. الكلمة لازم خمسة حروف.`);
+            return;
+        }
+        if (!isAccepted(word)) {
+            setShake((n) => n + 1);
+            setError('الكلمة دي مش في القايمة. جرّب كلمة تانية، والحروف اللي كتبتها سايبها لك تعدّل فيها.');
+            return;
+        }
+        setError(null);
+        const next = [...guesses, draft];
+        draftRef.current = '';
+        setDraft('');
+        if (word === answer) {
+            finish(true, next);
+            return;
+        }
+        if (next.length >= MAX_GUESSES) {
+            finish(false, next);
+            return;
+        }
+        writeProgress({ ...state, date: today, guesses: next });
+    }, [answer, beep, finish, guesses, playing, writeProgress, state, today]);
+
+    const typeLetter = useCallback(
+        (insert: string) => {
+            if (!playing) return;
+            beep(TAP, 'triangle', 0.14);
+            if (draftRef.current.length + insert.length > WORD_LENGTH) return;
+            setError(null);
+            draftRef.current += insert;
+            setDraft(draftRef.current);
+        },
+        [beep, playing],
+    );
+
+    const newRound = useCallback(() => {
+        draftRef.current = '';
+        setDraft('');
+        setError(null);
+        setPeek(false);
+        setRound((n) => n + 1);
+        setTestProgress({ ...EMPTY_PROGRESS, date: today });
+    }, [today]);
+
+    const erase = useCallback(() => {
+        if (!playing) return;
+        beep(DELETE_TAP, 'triangle', 0.12);
+        if (!draftRef.current) return;
+        setError(null);
+        draftRef.current = draftRef.current.slice(0, -1);
+        setDraft(draftRef.current);
+    }, [beep, playing]);
+
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            if (event.metaKey || event.ctrlKey || event.altKey) return;
+            if (event.key === 'Escape') {
+                setModal(null);
+                if (modal === 'shop') requestAnimationFrame(() => shopButton.current?.focus());
+                return;
+            }
+            if (modal) return;
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                submit();
+                return;
+            }
+            if (event.key === 'Backspace') {
+                event.preventDefault();
+                erase();
+                return;
+            }
+            if (event.key.length !== 1) return;
+            const letter = normalise(event.key);
+            if (letter.length === 1 && TYPEABLE.has(letter)) {
+                event.preventDefault();
+                typeLetter(event.key);
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [erase, modal, submit, typeLetter]);
+
+    const shopAvailability = (item: ShopItem): string | null => {
+        if (item.id === 'hint' && state.hinted) return 'اتفتح';
+        if (item.id === 'double' && me.double && playing) return 'شغّال';
+        if (!playing && (item.id === 'hint' || item.id === 'double')) return 'الجولة خلصت';
+        if (me.coins < item.price) return 'كوينز مش كفاية';
+        return null;
+    };
+
+    const buy = (item: ShopItem) => {
+        if (modal === 'shop' && shopAvailability(item)) return;
+        if (me.coins < item.price) {
+            say('الكوينز مش كفاية.');
+            return;
+        }
+        if (item.id === 'hint' && (!playing || state.hinted)) {
+            say('التلميح متاح مرة واحدة في اليوم، ولسه بدري عليه.');
+            return;
+        }
+        if (item.id === 'double' && me.double) {
+            say('الدبل شغال بالفعل النهاردة.');
+            return;
+        }
+        const nextProfile: Profile = { ...me, coins: me.coins - item.price };
+        if (item.id === 'freeze') nextProfile.freezes = me.freezes + 1;
+        if (item.id === 'double') nextProfile.double = true;
+        writeProfile(nextProfile);
+        if (item.id === 'hint') writeProgress({ ...state, date: today, hinted: true });
+        beep([{ hz: 660, at: 0, length: 0.08 }, { hz: 880, at: 0.07, length: 0.12 }], 'sine', 0.05);
+        const confirmed =
+            item.id === 'hint'
+                ? `تم: ${item.name} — ${item.price} كوين · فاضل ${nextProfile.coins} · أول حرف: ${answerDisplay[0]}`
+                : `تم: ${item.name} — ${item.price} كوين · فاضل ${nextProfile.coins}`;
+        if (modal === 'shop') setShopMessage(confirmed);
+        else say(confirmed);
+    };
+
+    // Every row starts with a right-to-left mark, so the squares keep the guess
+    // order when the text lands in a chat or a message box.
+    const shareRows = guesses
+        .map(
+            (guess) =>
+                `\u200F${scoreGuess(guess, answer)
+                    .map((mark) => (mark === 'correct' ? '🟩' : mark === 'present' ? '🟨' : '⬛'))
+                    .join('')}`,
+        )
+        .join('\n');
+
+    const shareText = [
+        `كلمة اليوم · ${today.slice(8, 10)}/${today.slice(5, 7)}`,
+        shareRows,
+        state.status === 'won' ? `${guesses.length}/${MAX_GUESSES} · ${me.streak} يوم ورا بعض` : `خسرت · ${MAX_GUESSES}/${MAX_GUESSES}`,
+        me.golden > 0 ? `⭐ ${me.golden} من أول محاولة` : '',
+        SHARE_LINK,
+    ]
+        .filter(Boolean)
+        .join('\n');
+
+    const activeStreak = me.lastWin && me.lastWin <= today && skippedDays(me.lastWin, today) <= me.freezes ? me.streak : 0;
+    const dist = useMemo(() => {
+        const counts = [0, 0, 0, 0, 0, 0];
+        Object.values(me.history || {}).forEach((day) => {
+            if (day.won && day.guesses >= 1 && day.guesses <= MAX_GUESSES) counts[day.guesses - 1] += 1;
+        });
+        return counts;
+    }, [me.history]);
+    const myFewest = useMemo(() => {
+        const list = Object.values(me.history || {})
+            .filter((day) => day.won)
+            .map((day) => day.guesses);
+        return list.length ? Math.min(...list) : 0;
+    }, [me.history]);
+    // Where he sits on the board that is open right now.
+    const myRowIndex = lbRows ? lbRows.findIndex((row) => row.id === me.pid) : -1;
+    const myBoardStreak = lbTab === 'all' && myRowIndex >= 0 && lbRows ? lbRows[myRowIndex].streak : me.best || 0;
+    const myRank = lbTab === 'me' ? 1 : myRowIndex >= 0 ? myRowIndex + 1 : null;
+    const myLevel = useMemo(() => levelOfXp(xpOf(me.history)), [me.history]);
+
+    const badges = [
+        { name: 'أول كلمة', detail: 'حل أول كلمة', done: me.solved >= 1 },
+        { name: '٣ أيام', detail: 'سلسلة ٣ أيام', done: activeStreak >= 3 },
+        { name: 'أسبوع كامل', detail: 'سلسلة ٧ أيام', done: activeStreak >= 7 },
+        { name: 'من أول محاولة', detail: 'حل من أول محاولة', done: me.golden >= 1 },
+        { name: '١٠ من أول محاولة', detail: 'عشر مرات من أول محاولة', done: me.golden >= 10 },
+    ];
+
+    const gridRows = Array.from({ length: MAX_GUESSES }, (_, index) => {
+        if (index < guesses.length) return { guess: guesses[index], marks: scoreGuess(guesses[index], answer) };
+        if (index === guesses.length && playing) return { guess: draft, marks: undefined };
+        return { guess: '', marks: undefined };
+    });
+
+    const keyButton = (label: string) => {
+        const mark = letterMarks[normalise(label)];
+        return (
+            <button
+                key={label}
+                type="button"
+                className={`wg-key${mark ? ` is-${mark}` : ''}`}
+                onClick={() => typeLetter(label)}
+                aria-label={label}
+            >
+                {label}
+            </button>
+        );
+    };
+
+    const showEnd = state.status !== 'playing' && !peek;
+    const modalTitle =
+        modal === 'help'
+            ? 'إزاي تلعب'
+            : modal === 'stats'
+              ? 'إحصائياتك'
+              : modal === 'board'
+                ? 'المتصدرين'
+                : modal === 'hint'
+                  ? 'تلميح'
+                  : 'إعدادات';
+
+    return (
+        <FileCard lang="ar" dir="rtl">
+            <div className="wg">
+                <>
+                <div className="wg-icons">
+                    <button type="button" className="wg-icon" onClick={() => setModal('board')} aria-label="المتصدرين">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M8 4h8v4.5a4 4 0 0 1-8 0V4Z" />
+                            <path d="M8 5.5H5.5a2.5 2.5 0 0 0 2.5 4" />
+                            <path d="M16 5.5h2.5a2.5 2.5 0 0 1-2.5 4" />
+                            <path d="M12 12.5V16" />
+                            <path d="M8.5 19.5h7" />
+                            <path d="M9.5 16h5l.7 3.5h-6.4L9.5 16Z" />
+                        </svg>
+                    </button>
+                    <button type="button" className="wg-icon" onClick={() => setModal('hint')} aria-label="تلميح">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M9 18h6" />
+                            <path d="M10 21h4" />
+                            <path d="M12 3a6 6 0 0 0-3.4 10.9V16h6.8v-2.1A6 6 0 0 0 12 3z" />
+                        </svg>
+                    </button>
+                    <button type="button" className="wg-icon" onClick={() => setModal('stats')} aria-label="إحصائيات">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <rect x="4" y="12" width="4" height="8" rx="1.4" />
+                            <rect x="10" y="6" width="4" height="14" rx="1.4" />
+                            <rect x="16" y="9" width="4" height="11" rx="1.4" />
+                        </svg>
+                    </button>
+                    <button type="button" className="wg-icon" onClick={() => setModal('help')} aria-label="طريقة اللعب">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="9" />
+                            <path d="M9.6 9.2a2.5 2.5 0 1 1 3.3 2.4c-.7.3-1.1.9-1.1 1.6v.4" />
+                            <circle cx="11.8" cy="16.6" r="1" fill="currentColor" stroke="none" />
+                        </svg>
+                    </button>
+                    <button type="button" ref={shopButton} className="wg-icon" aria-label="المتجر" onClick={() => {
+                        setShopMessage('');
+                        setModal('shop');
+                    }}><ShopIcon name="shop" size={22} /></button>
+                    <button type="button" className="wg-icon" onClick={() => setModal('settings')} aria-label="إعدادات">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="3.2" />
+                            <path d="M12 3.2v2.4M12 18.4v2.4M3.2 12h2.4M18.4 12h2.4M5.8 5.8l1.7 1.7M16.5 16.5l1.7 1.7M18.2 5.8l-1.7 1.7M7.5 16.5l-1.7 1.7" />
+                        </svg>
+                    </button>
+                </div>
+
+                <p className="wg-quiet">
+                    <FireScore streak={activeStreak} /> ·{' '}
+                    <button
+                        type="button"
+                        className="wg-coins-btn"
+                        onClick={() => {
+                            setShopMessage('');
+                            setModal('shop');
+                        }}
+                    >
+                        <bdi>{me.coins}</bdi> كوين
+                    </button>
+                </p>
+
+                {showEnd ? (
+                    <div className="wg-end">
+                        <h2 className="wg-end-title">{state.status === 'won' ? 'كسبت' : 'انتهت'}</h2>
+                        <p className="wg-end-answer">
+                            الإجابة: <b>{answerDisplay}</b>
+                        </p>
+                        <div className="wg-res">
+                            <div className="wg-res-fire">
+                                <FireScore streak={activeStreak} showTitle />
+                                <span>سلسلة حالية</span>
+                            </div>
+                            <div>
+                                <b>{me.best || 0}</b>
+                                <span>أطول سلسلة</span>
+                            </div>
+                        </div>
+                        <div className="wg-chart" aria-label="توزيع المحاولات">
+                            {dist.map((count, index) => (
+                                <div className="wg-chart-col" key={index}>
+                                    <span className="wg-chart-count">{count || ''}</span>
+                                    <span
+                                        className="wg-chart-bar"
+                                        style={{ height: `${Math.round((count / Math.max(1, ...dist)) * 40) + 4}px` }}
+                                    />
+                                    <span className="wg-chart-lab">{index + 1}</span>
+                                </div>
+                            ))}
+                        </div>
+                        <CopyButton text={shareText} label="انسخ النتيجة" />
+                        {TEST_MODE ? (
+                            <button type="button" onClick={newRound}>جولة جديدة</button>
+                        ) : null}
+                        <button type="button" className="wg-link" onClick={() => setPeek(true)}>
+                            شوف اللوحة
+                        </button>
+                        <p className="wg-end-next">
+                            الكلمة الجاية مع الفجر · باقي <bdi>{clockText(secondsLeft)}</bdi>
+                        </p>
+                    </div>
+                ) : (
+                    <>
+                        <div className="wg-grid" aria-label="شبكة المحاولات">
+                            {gridRows.map((row, index) => {
+                                const isWinRow = index === guesses.length - 1 && state.status === 'won';
+                                const isDraftRow = index === guesses.length && playing;
+                                return (
+                                    <div
+                                        key={isDraftRow ? `draft-${shake}` : index}
+                                        className={isWinRow ? 'wg-win' : isDraftRow && shake ? 'wg-shake' : undefined}
+                                    >
+                                        <Tiles guess={row.guess} marks={row.marks} />
+                                    </div>
+                                );
+                            })}
+                        </div>
+
+                        {error ? (
+                            <p className="wg-error" role="alert">
+                                {error}
+                            </p>
+                        ) : null}
+
+                        {state.hinted && playing ? (
+                            <p className="wg-hint">
+                                أول حرف: <bdi>{answerDisplay[0]}</bdi>
+                            </p>
+                        ) : null}
+
+                        {playing ? (
+                            <div className="wg-keys" dir="ltr">
+                                {RAW_ROWS.map((row, rowIndex) => (
+                                    <div className="wg-keyrow" key={`row-${rowIndex}`}>
+                                        {row.map(keyButton)}
+                                        {rowIndex === RAW_ROWS.length - 1 ? (
+                                            <button type="button" className="wg-key is-action" onClick={erase} aria-label="مسح حرف">
+                                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8 6h13v12H8l-6-6 6-6Z"/><path d="m12 9 6 6m0-6-6 6"/></svg>
+                                            </button>
+                                        ) : null}
+                                    </div>
+                                ))}
+                                <button type="button" className="wg-key is-action is-wide" onClick={submit} disabled={!wordLoaded || !dictReady}>
+                                    تحقق
+                                </button>
+                            </div>
+                        ) : (
+                            <button type="button" className="wg-pill" onClick={() => setPeek(false)}>
+                                رجّع النتيجة
+                            </button>
+                        )}
+                    </>
+                )}
+
+                {toast ? (
+                    <div className={`wg-toast is-${toast.tone}`} role="status" key={toast.id}>
+                        {toast.text}
+                    </div>
+                ) : null}
+
+                {modal && modal !== 'shop' ? (
+                    <ModalCard title={modalTitle} onClose={() => setModal(null)}>
+                        {modal === 'help' ? (
+                            <>
+                                <p className="wg-modal-p">
+                                    كلمة جديدة كل يوم من خمس حروف وست محاولات علشان توصلها. كل يوم كلمة واحدة
+                                    بتتغير فجر كل يوم.
+                                </p>
+                                <div className="wg-ex">
+                                    <Tiles guess="مكتبه" marks={EX_RIGHT} />
+                                    <p>يعني إن الحرف ده في الكلمة وفي نفس المكان</p>
+                                </div>
+                                <div className="wg-ex">
+                                    <Tiles guess="مدرسه" marks={EX_WRONG_SPOT} />
+                                    <p>يعني إن الحرف ده في الكلمة بس في مكان تاني</p>
+                                </div>
+                                <div className="wg-ex">
+                                    <Tiles guess="يتاكل" marks={EX_MISSING} />
+                                    <p>يعني إن الحرف ده مش في الكلمة خالص</p>
+                                </div>
+                                <p className="wg-modal-p">
+                                    الهمزات (أ إ آ) بتتحسب ألف، والهمزة على نبرة (ئ) بتتحسب ي، والتاء
+                                    المربوطة (ة) بتتحسب ه، والألف المقصورة (ى) بتتحسب ي، والتشكيل بيتشال.
+                                </p>
+                                <p className="wg-modal-note">
+                                    لوحة الشرف والعداد بيتحفظوا على السيرفر. تقدمك اليومي محفوظ على الجهاز ده.
+                                </p>
+                            </>
+                        ) : null}
+
+                        {modal === 'board' ? (
+                            <>
+                                <div className="wg-lb-me">
+                                    <span className="wg-lb-rank">{myRank === null ? '—' : myRank}</span>
+                                    <span className="wg-lb-who">
+                                        <b>
+                                            <LevelBadge level={myLevel} />
+                                            {me.name || 'لاعب'}
+                                        </b>
+                                        <em style={{ color: fireColor(myBoardStreak) }}>{fireTitle(myBoardStreak)}</em>
+                                    </span>
+                                    <FireScore streak={myBoardStreak} scale={0.8} />
+                                </div>
+                                <p className="wg-lb-me-foot">{myFewest ? `مركزك · أقل محاولات ${myFewest}` : 'مركزك'}</p>
+
+                                <div className="wg-lb-tabs" role="tablist">
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={lbTab === 'me'}
+                                        className={lbTab === 'me' ? 'is-on' : ''}
+                                        onClick={() => setLbTab('me')}
+                                    >
+                                        الجهاز ده
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={lbTab === 'all'}
+                                        className={lbTab === 'all' ? 'is-on' : ''}
+                                        onClick={() => setLbTab('all')}
+                                    >
+                                        الكل
+                                    </button>
+                                </div>
+                                <label className="wg-lb-name">
+                                    <span>اسمك</span>
+                                    <input
+                                        value={nameDraft}
+                                        maxLength={14}
+                                        placeholder={me.name || 'اكتب اسمك'}
+                                        onChange={(event) => setNameDraft(event.target.value)}
+                                        onBlur={() => {
+                                            const name = nameDraft.trim().slice(0, 14);
+                                            writeProfile({ ...me, name });
+                                            if (!TEST_MODE && me.pid && name && name !== me.name) {
+                                                pushName(me.pid, name).catch(() => undefined);
+                                            }
+                                        }}
+                                    />
+                                </label>
+                                {lbTab === 'me' ? (
+                                    <p className="wg-modal-note">
+                                        على الجهاز ده انت لوحدك. الرقم اللي فوق هو أطول سلسلة وصلتلها.
+                                    </p>
+                                ) : !SCORES_API.url ? (
+                                    <p className="wg-modal-note">الليدربورد العالمي لسه مش موصول بقاعدة بيانات.</p>
+                                ) : lbError ? (
+                                    <p className="wg-modal-note">مش قادر أجيب النتايج ({lbError}).</p>
+                                ) : lbRows === null ? (
+                                    <p className="wg-modal-note">بجيب النتايج…</p>
+                                ) : lbRows.length === 0 ? (
+                                    <p className="wg-modal-note">لسه محدش سجّل نتيجة.</p>
+                                ) : (
+                                    <ol className="wg-lb">
+                                        {lbRows.map((row, index) => (
+                                            <li key={`${row.id}-${row.day}`} className={row.id === me.pid ? 'is-me' : undefined}>
+                                                <span className="wg-lb-rank">{index + 1}</span>
+                                                <span className="wg-lb-who">
+                                                    <b>
+                                                        <LevelBadge level={row.level ?? 1} />
+                                                        {row.name}
+                                                    </b>
+                                                    <em style={{ color: fireColor(row.streak) }}>
+                                                        {fireTitle(row.streak)}
+                                                    </em>
+                                                </span>
+                                                <FireScore streak={row.streak} scale={0.55} />
+                                                <span className="wg-lb-guess">{row.guesses}</span>
+                                            </li>
+                                        ))}
+                                    </ol>
+                                )}
+                                <p className="wg-modal-note">الترتيب بأطول سلسلة، ولو اتساوت أقل محاولات. النتايج بتتسجل على السيرفر.</p>
+                            </>
+                        ) : null}
+
+                        {modal === 'stats' ? (
+                            <>
+                                <div className="wg-statgrid">
+                                    <div>
+                                        <b>{me.played}</b>
+                                        <span>لعبت</span>
+                                    </div>
+                                    <div>
+                                        <b>{me.solved}</b>
+                                        <span>فزت</span>
+                                    </div>
+                                    <div>
+                                        <b>{me.played ? Math.round((me.solved / me.played) * 100) : 0}%</b>
+                                        <span>نسبة الفوز</span>
+                                    </div>
+                                    <div>
+                                        <b>{activeStreak}</b>
+                                        <span>سلسلة</span>
+                                    </div>
+                                    <div>
+                                        <b>{me.golden}</b>
+                                        <span>من أول محاولة</span>
+                                    </div>
+                                    <div>
+                                        <b>{me.coins}</b>
+                                        <span>كوينز</span>
+                                    </div>
+                                </div>
+                                {PUBLIC_STATS && counter ? (
+                                    <p className="wg-modal-note">
+                                        النهاردة: {counter.entered} لاعب دخلوا، {counter.solved} حلّوها.
+                                    </p>
+                                ) : null}
+
+                                <p className="wg-modal-sub">التقويم</p>
+                                <MonthCalendar
+                                    today={today}
+                                    history={me.history || {}}
+                                    offset={calOffset}
+                                    onShift={setCalOffset}
+                                />
+
+                                <button type="button" className="wg-toggle" onClick={() => setAdminOpen(true)}>
+                                    لوحة الأدمن
+                                </button>
+
+                                <p className="wg-modal-sub">الشارات</p>
+                                <div className="wg-badges">
+                                    {badges.map((badge) => (
+                                        <div key={badge.name} className={`wg-badge${badge.done ? ' is-done' : ''}`}>
+                                            <span className="wg-badge-icon" aria-hidden="true">
+                                                <BadgeIcon name={badge.name} off={!badge.done} />
+                                            </span>
+                                            <span className="wg-badge-name">{badge.name}</span>
+                                            <span className="wg-badge-detail">{badge.detail}</span>
+                                        </div>
+                                    ))}
+                                </div>
+
+                            </>
+                        ) : null}
+
+                        {modal === 'hint' ? (
+                            <>
+                                <p className="wg-modal-p">
+                                    التلميح بيفتح أول حرف من كلمة النهاردة، وبيتاخد مرة واحدة في اليوم.
+                                </p>
+                                {state.hinted ? (
+                                    <p className="wg-modal-p">
+                                        أول حرف هو <b>{answerDisplay[0]}</b>.
+                                    </p>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        className="wg-toggle"
+                                        onClick={() => buy(SHOP.find((item) => item.id === 'hint')!)}
+                                        disabled={me.coins < 60 || !playing}
+                                    >
+                                        افتح أول حرف بـ 60 كوين
+                                    </button>
+                                )}
+                            </>
+                        ) : null}
+
+                        {modal === 'settings' ? (
+                            <button
+                                type="button"
+                                className="wg-toggle"
+                                onClick={() => writeProfile({ ...me, mute: !me.mute })}
+                                aria-pressed={Boolean(me.mute)}
+                            >
+                                {me.mute ? 'الصوت مكتوم — دوس تشغّله' : 'الصوت شغال — دوس تكتمه'}
+                            </button>
+                        ) : null}
+                    </ModalCard>
+                ) : null}
+                </>
+
+                {modal === 'shop' ? (
+                    <div className="wg-modal is-sheet" onClick={() => setModal(null)}>
+                        <div className="wg-sheet" onClick={(event) => event.stopPropagation()}>
+                            <div className="wg-sheet-top">
+                                <b>المتجر</b>
+                                <span className="wg-sheet-balance">
+                                    <bdi>{me.coins}</bdi> كوين
+                                </span>
+                                <button type="button" className="wg-icon" aria-label="إغلاق المتجر" onClick={() => setModal(null)}>
+                                    ✕
+                                </button>
+                            </div>
+                            {SHOP.map((item) => {
+                                const unavailable = shopAvailability(item);
+                                const note =
+                                    item.id === 'freeze'
+                                        ? `عندك ${me.freezes}`
+                                        : item.id === 'hint' && state.hinted
+                                          ? `أول حرف: ${answerDisplay[0]}`
+                                          : item.detail;
+                                return (
+                                    <div className="wg-sheet-row" key={item.id}>
+                                        <span className="wg-sheet-art">
+                                            <ShopIcon name={item.id} size={20} />
+                                        </span>
+                                        <span className="wg-sheet-txt">
+                                            <b>{item.name}</b>
+                                            <small>{note}</small>
+                                        </span>
+                                        <button
+                                            type="button"
+                                            className="wg-sheet-buy"
+                                            disabled={Boolean(unavailable)}
+                                            onClick={() => buy(item)}
+                                        >
+                                            {unavailable ?? `${item.price} كوين`}
+                                        </button>
+                                    </div>
+                                );
+                            })}
+                            {shopMessage ? (
+                                <p className="wg-receipt" role="status">
+                                    {shopMessage}
+                                </p>
+                            ) : null}
+                        </div>
+                    </div>
+                ) : null}
+
+                {adminOpen ? (
+                    <ModalCard title="لوحة الأدمن" onClose={() => setAdminOpen(false)}>
+                        <p className="wg-modal-note">
+                            الكود بيتأكد في قاعدة البيانات مش في الصفحة. من غير قاعدة بيانات متوصلة اللوحة مش هتشتغل.
+                        </p>
+                        <label className="wg-lb-name">
+                            <span>الكود</span>
+                            <input
+                                type="password"
+                                value={adminCode}
+                                onChange={(event) => setAdminCode(event.target.value)}
+                                placeholder="••••••"
+                            />
+                        </label>
+                        <p className="wg-modal-note">
+                            النهاردة ({today}):{' '}
+                            {counter ? `${counter.entered} دخلوا · ${counter.solved} حلّوها` : 'الأرقام مش متاحة'}
+                        </p>
+                        <label className="wg-lb-name">
+                            <span>كلمة اليوم</span>
+                            <input
+                                value={adminWord}
+                                maxLength={5}
+                                onChange={(event) => setAdminWord(event.target.value)}
+                                placeholder="خمسة حروف"
+                            />
+                        </label>
+                        <button
+                            type="button"
+                            className="wg-toggle"
+                            onClick={async () => {
+                                setAdminMsg('بجرّب…');
+                                const out = await adminSetWord(adminCode, today, adminWord.trim());
+                                setAdminMsg(out.message);
+                                if (out.ok) setWordOverride(adminWord.trim());
+                            }}
+                        >
+                            احفظ كلمة اليوم
+                        </button>
+                        {adminMsg ? (
+                            <p className="wg-modal-note" role="status">
+                                {adminMsg}
+                            </p>
+                        ) : null}
+                    </ModalCard>
+                ) : null}
+            </div>
+        </FileCard>
+    );
+  }
