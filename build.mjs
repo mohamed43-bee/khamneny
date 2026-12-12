@@ -1,0 +1,32 @@
+// Builds the site in place: app.js, app.css and dict.js next to index.html.
+// index.html already points at those three names, so a rebuild needs no edits.
+import { build } from 'esbuild';
+import { readFileSync } from 'node:fs';
+
+const common = {
+    bundle: true,
+    minify: true,
+    format: 'iife',
+    target: ['es2019'],
+    charset: 'utf8',
+    logLevel: 'error',
+};
+
+// The app: no dictionary, so the first paint stays small.
+await build({
+    ...common,
+    entryPoints: ['src/main.tsx'],
+    jsx: 'automatic',
+    define: { 'process.env.NODE_ENV': '"production"' },
+    alias: { '@instinct/files': './src/shim.tsx' },
+    outfile: 'app.js',
+});
+
+// The guess dictionary, loaded by the app after the first paint.
+await build({ ...common, entryPoints: ['src/pack.ts'], outfile: 'dict.js' });
+
+console.log(
+    'app.js', readFileSync('app.js', 'utf8').length,
+    'app.css', readFileSync('app.css', 'utf8').length,
+    'dict.js', readFileSync('dict.js', 'utf8').length,
+);
