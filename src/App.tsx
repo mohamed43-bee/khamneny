@@ -1219,6 +1219,10 @@ export function App() {
     // When today's board became playable: the start of the solve time.
     const startRef = useRef(0);
     const [shopMessage, setShopMessage] = useState('');
+    // The name screen comes back on every fresh open until a name is set, but a
+    // dismissal holds for the rest of that visit: it never re-opens on its own
+    // inside one page load.
+    const nameDismissed = useRef(false);
     // The first-win offer, once per device; after it is opened or dismissed only the line stays.
     const [installTip, setInstallTip] = useState(false);
     const openInstall = () => {
@@ -1324,10 +1328,7 @@ export function App() {
                 setModal('intro');
                 return;
             }
-            if (!localStorage.getItem('kelma-name-asked')) {
-                localStorage.setItem('kelma-name-asked', '1');
-                if (!me.name) setModal('name');
-            }
+            if (!me.name && !nameDismissed.current) setModal('name');
         } catch {
             /* storage blocked: leave the game as it is */
         }
@@ -1666,15 +1667,8 @@ export function App() {
                 }
                 flushPending(name);
             }
+            nameDismissed.current = true;
             setModal(null);
-            try {
-                if (!localStorage.getItem('kelma-name-asked') && !me.name) {
-                    localStorage.setItem('kelma-name-asked', '1');
-                    setTimeout(() => setModal('name'), 200);
-                }
-            } catch {
-                /* storage blocked */
-            }
         },
         [nameDraft, collegeDraft, me, writeProfile, flushPending],
     );
@@ -2181,7 +2175,7 @@ export function App() {
                                     className="wg-name-save wg-intro-go"
                                     onClick={() => {
                                         setModal(null);
-                                        if (!me.name) setTimeout(() => setModal('name'), 200);
+                                        if (!me.name && !nameDismissed.current) setTimeout(() => setModal('name'), 200);
                                     }}
                                 >
                                     يلا نلعب
@@ -2628,4 +2622,4 @@ export function App() {
             </div>
         </FileCard>
     );
-}
+        }
