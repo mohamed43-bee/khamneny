@@ -759,6 +759,8 @@ body { color: #F5DABF; }
 /* The results screen also carries the install line: keep it inside the phone screen. */
 @media (max-height: 660px) {
     .wg-end { gap: 9px; padding: 6px 6px 4px; }
+    .wg-end-name { padding: 6px 9px 7px; }
+    .wg-toast { margin-top: 8px; }
     .wg-end-actions button { min-height: 42px; }
     .wg-chart { --wg-bar-max: 32px; height: auto; }
     .wg-end-install { padding: 4px 8px; }
@@ -776,4 +778,10 @@ body { color: #F5DABF; }
     .wg-end-install { padding: 3px 8px; }
     .wg-end-install span { font-size: 11px; }
     .wg-end-next { font-size: 10.5px; }
+    .wg-end-name { padding: 5px 8px 6px; gap: 4px; }
+    .wg-end-name p { font-size: 11px; }
+    .wg-end-name input, .wg-end-name button { min-height: 38px; }
+    .wg-end-nums b { font-size: 15px; }
+    .wg-end-answer b { font-size: 18px; }
+    .wg-toast { margin-top: 6px; padding: 6px 10px; font-size: 12px; }
 }
