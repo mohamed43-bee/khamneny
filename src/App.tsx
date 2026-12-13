@@ -2114,17 +2114,19 @@ export function App() {
                     </div>
                 ) : (
                     <>
-                        <p className="wg-grid-head">خمّن كلمة النهاردة 😉</p>
                         {wordState === 'loading' ? (
-                            <p className="wg-first-hint">بجيب كلمة النهاردة…</p>
+                            <p className="wg-grid-head">بجيب كلمة النهاردة…</p>
                         ) : wordState === 'error' ? (
-                            <p className="wg-first-hint is-bad">
+                            <p className="wg-grid-head is-bad">
                                 مش قادر أجيب كلمة النهاردة.{' '}
                                 <button type="button" className="wg-word-retry" onClick={() => setWordTry((n) => n + 1)}>
                                     حاول تاني
                                 </button>
                             </p>
-                        ) : me.played === 0 && guesses.length === 0 ? (
+                        ) : (
+                            <p className="wg-grid-head">خمّن كلمة النهاردة 😉</p>
+                        )}
+                        {wordState === 'word' && me.played === 0 && guesses.length === 0 ? (
                             <p className="wg-first-hint">اكتب أي كلمة من ٥ حروف واضغط تحقق</p>
                         ) : null}
                         <div className="wg-grid" aria-label="شبكة المحاولات">
@@ -2655,4 +2657,4 @@ export function App() {
             </div>
         </FileCard>
     );
-}
+                        }
