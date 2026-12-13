@@ -582,3 +582,21 @@ body { color: #F5DABF; }
     margin-inline-end: 4px;
     font-variant-numeric: tabular-nums;
 }
+
+/* College picker: search then tap, never free typing. */
+.wg-college { margin-top: 12px; display: grid; gap: 8px; }
+.wg-college-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 700; color: #E0BC9E; }
+.wg-college-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid #F5DABF; background: #F5DABF; color: #6C151E; font-size: 12px; font-weight: 800; font-family: inherit; }
+.wg-college-chip i { font-style: normal; opacity: 0.7; }
+.wg-college input { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(245,218,191,0.28); background: rgba(11,50,47,0.85); color: #F5DABF; font: inherit; font-size: 14px; }
+.wg-college-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 132px; overflow-y: auto; padding: 2px; }
+.wg-college-list button { padding: 7px 11px; border-radius: 999px; border: 1px solid rgba(245,218,191,0.28); background: #154B46; color: #F5DABF; font: inherit; font-size: 12px; font-weight: 700; }
+.wg-college-list button.is-on { background: #F5DABF; border-color: #F5DABF; color: #6C151E; }
+.wg-lb-college { font-size: 11px; font-weight: 700; color: #C9A78E; }
+.wg-lb-colleges li.is-top { border-color: #F5DABF; }
+.wg-lb-colleges li.is-top .wg-lb-rank { font-weight: 800; }
+.wg-lb-colleges li.is-top-1 { background: #F5DABF; }
+.wg-lb-colleges li.is-top-1 .wg-lb-rank,
+.wg-lb-colleges li.is-top-1 .wg-lb-guess,
+.wg-lb-colleges li.is-top-1 b,
+.wg-lb-colleges li.is-top-1 em { color: #6C151E; }
