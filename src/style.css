@@ -350,8 +350,13 @@ body { background: #6C151E; }
 
 /* Phone keyboard: the three phone rows and a separate wide submit.
    Sized so the board, the three rows and the submit fit one 360x640 phone screen. */
-.wg-icons { gap: clamp(2px, 3vw, 14px); padding: 2px 0 0; }
-.wg-icons .wg-icon { width: 44px; height: 44px; }
+.wg-icons { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; padding: 2px 0 0; width: 100%; }
+.wg-icons .wg-icon { width: 100%; min-height: 46px; height: auto; display: grid; grid-template-rows: 24px auto; place-items: center; gap: 2px; padding: 2px 0; }
+.wg-icons .wg-icon svg { width: 23px; height: 23px; }
+.wg-icons .wg-icon span { font-size: 9.5px; font-weight: 700; line-height: 1.1; color: #F5DABF; white-space: nowrap; }
+@media (max-width: 345px) {
+    .wg-icons .wg-icon span { font-size: 8.5px; letter-spacing: -0.2px; }
+}
 .wg-keys { width: min(100%, 550px); margin-inline: auto; margin-top: 4px; gap: 4px; }
 .wg-keyrow { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 2px; direction: ltr; }
 .wg-key { height: 50px; min-width: 0; font-size: clamp(17px, 4.9vw, 21px); font-weight: 750; padding: 0; display: grid; place-items: center; }
@@ -610,3 +615,57 @@ body { color: #F5DABF; }
     color: #E0BC9E;
 }
 .wg-intro-go { width: 100%; margin-top: 4px; }
+
+/* Above the grid: the goal, then the first-timer nudge. */
+.wg-grid-head { margin: 2px 0 0; text-align: center; font-size: 13px; font-weight: 800; color: #F5DABF; }
+/* The answer sits under the grid, blurred so a screenshot or a squint gets nothing. */
+.wg-answer-peek { margin: 6px 0 0; text-align: center; font-size: 12px; font-weight: 700; color: #E0BC9E; }
+.wg-answer-blur {
+    display: inline-block;
+    filter: blur(7px);
+    -webkit-user-select: none;
+    user-select: none;
+    pointer-events: none;
+}
+/* Win: a short fall of ribbons in the game's colours. */
+.wg-confetti { position: fixed; inset: 0; overflow: hidden; pointer-events: none; z-index: 60; }
+.wg-confetti span {
+    position: absolute;
+    top: -14px;
+    width: 6px;
+    height: 15px;
+    border-radius: 2px;
+    animation: wg-fall 1.5s linear forwards;
+}
+@keyframes wg-fall {
+    0% { transform: translateY(-20px) rotate(0deg); opacity: 1; }
+    100% { transform: translateY(105vh) rotate(320deg); opacity: 0.9; }
+}
+
+/* Nothing may push the board or the keyboard off screen. On short phones the
+   labels, gaps and paddings give way first; the board keeps its five columns. */
+@media (max-height: 720px) {
+    .wg { padding-top: 2px; }
+    .wg-icons { padding: 0; }
+    .wg-icons .wg-icon { min-height: 44px; grid-template-rows: 22px auto; gap: 1px; padding: 1px 0; }
+    .wg-icons .wg-icon svg { width: 21px; height: 21px; }
+    .wg-icons .wg-icon span { font-size: 9px; }
+    .wg-quiet { margin: 0; font-size: 10.5px; }
+    .wg-grid-head { font-size: 12px; margin: 0; }
+    .wg-first-hint { font-size: 10.5px; margin: 0 0 2px; }
+    .wg-answer-peek { font-size: 9.5px; margin: 2px 0 0; }
+    .wg-grid { gap: 3px; margin: 3px auto 2px; max-width: 250px; }
+    .wg-keys { gap: 4px; margin-top: 2px; }
+    .wg-key { height: 44px; }
+    .wg-key.is-action.is-wide { height: 38px; }
+}
+@media (max-height: 600px) {
+    .wg { padding-top: 0; }
+    .wg-icons .wg-icon { min-height: 44px; }
+    .wg-grid { max-width: 206px; gap: 2px; }
+    .wg-key { height: 42px; font-size: 16px; }
+    .wg-key.is-action.is-wide { height: 34px; }
+    .wg-answer-peek { font-size: 9px; margin: 1px 0 0; }
+    .wg-first-hint { font-size: 10px; }
+    .wg-quiet { font-size: 10px; }
+                             }
