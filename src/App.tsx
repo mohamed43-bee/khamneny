@@ -2198,11 +2198,7 @@ export function App() {
                         )}
                         {wordState === 'error' ? (
                             <div className="wg-lock" role="status">
-                                <p className="wg-lock-msg">
-                                    النت مش واصل.
-                                    <br />
-                                    كلمة النهاردة مجتش
-                                </p>
+                                <p className="wg-lock-msg">في عطل فني بسيط</p>
                                 <button
                                     type="button"
                                     className="wg-lock-btn"
@@ -2211,7 +2207,7 @@ export function App() {
                                         setWordTry((n) => n + 1);
                                     }}
                                 >
-                                    جرب تاني
+                                    حاول تاني
                                 </button>
                             </div>
                         ) : null}
@@ -2690,4 +2686,4 @@ export function App() {
             </div>
         </FileCard>
     );
-        }
+                                    }
