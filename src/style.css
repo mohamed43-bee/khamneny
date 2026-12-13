@@ -284,9 +284,13 @@ body { background: #6C151E; }
     .wg-toast, .wg-shake, .wg-error, .wg-modal-card { animation: none; }
 }
 
-/* ---------- quiet bits ---------- */
+/* ---------- top strip ---------- */
 
-.wg-quiet { margin: 0; display: flex; align-items: flex-end; justify-content: center; gap: 7px; font-size: 11px; line-height: 1.2; font-weight: 600; color: #C9A78E; }
+/* Coins on one end, the streak on the other, nothing written in between. */
+.wg-hud { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; padding: 0 4px; font-size: 11px; line-height: 1.2; font-weight: 600; color: #C9A78E; }
+.wg-hud-fire { display: inline-flex; align-items: center; max-height: 34px; }
+.wg-hud .wg-fire { gap: 6px; }
+.wg-coin-glyph { flex: 0 0 auto; opacity: 0.92; }
 
 .wg-end { text-align: center; padding: 8px 8px 6px; display: grid; justify-items: center; gap: 12px; }
 .wg-end-title { margin: 0; display: inline-flex; align-items: center; gap: 8px; font-size: 24px; font-weight: 800; line-height: 1.15; color: #F5DABF; }
@@ -414,6 +418,15 @@ body { background: #6C151E; }
 .wg-lb-rank { color: #C9A78E; font-variant-numeric: tabular-nums; font-size: 10px; }
 .wg-lb-guess { text-align: center; font-variant-numeric: tabular-nums; color: #F5DABF; font-weight: 800; font-size: 11px; }
 
+/* His own number, one quiet line at the bottom of the board. */
+.wg-lb-count { margin: 8px 0 0; font-size: 11px; font-weight: 600; color: #C9A78E; text-align: center; }
+.wg-lb-count.is-bad { color: #E8A6A6; }
+.wg-lb-count.is-btn { display: block; width: 100%; padding: 4px 0; border: 0; background: none; font: inherit; font-size: 11px; font-weight: 600; color: rgba(245,218,191,0.5); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.wg-lb-code { display: flex; gap: 6px; margin: 8px 0 0; }
+.wg-lb-code input { flex: 1 1 auto; min-width: 0; min-height: 40px; border-radius: 6px; border: 1px solid rgba(245,218,191,0.28); background: #0F3D3A; color: #F5DABF; font: inherit; font-size: 13px; padding: 0 8px; text-align: center; }
+.wg-lb-code button { flex: 0 0 auto; min-height: 40px; padding: 0 12px; border-radius: 6px; border: 1px solid rgba(245,218,191,0.45); background: rgba(15,61,58,0.75); color: #F5DABF; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.wg-lb-code button:disabled { opacity: 0.45; }
+
 /* ---------- shop sheet ---------- */
 .wg-modal.is-sheet { place-items: center; padding: 8px; }
 .wg-sheet { width: 100%; max-width: 400px; max-height: 100%; overflow-y: auto; background: #0F3D3A; border: 1px solid rgba(245,218,191,0.22); border-radius: 14px; padding: 9px 10px 11px; display: grid; gap: 6px; animation: wg-rise 180ms ease both; }
@@ -468,7 +481,7 @@ body { color: #F5DABF; }
 
 .wg-icon { color: #F5DABF; }
 .wg-icon:active { background: rgba(245,218,191,0.16); }
-.wg-quiet { color: #E8C4A6; }
+.wg-hud { color: #E8C4A6; }
 .wg-coins-btn { border-color: rgba(245,218,191,0.45); background: rgba(15,61,58,0.75); color: #F5DABF; }
 .wg-coins-btn:active { background: #17544E; }
 
@@ -650,7 +663,7 @@ body { color: #F5DABF; }
     .wg-icons .wg-icon { min-height: 44px; grid-template-rows: 22px auto; gap: 1px; padding: 1px 0; }
     .wg-icons .wg-icon svg { width: 21px; height: 21px; }
     .wg-icons .wg-icon span { font-size: 9px; }
-    .wg-quiet { margin: 0; font-size: 10.5px; }
+    .wg-hud { margin: 0; font-size: 10.5px; }
     .wg-grid-head { font-size: 12px; margin: 0; }
     .wg-first-hint { font-size: 10.5px; margin: 0 0 2px; }
     .wg-answer-peek { font-size: 9.5px; margin: 2px 0 0; }
@@ -667,5 +680,5 @@ body { color: #F5DABF; }
     .wg-key.is-action.is-wide { height: 34px; }
     .wg-answer-peek { font-size: 9px; margin: 1px 0 0; }
     .wg-first-hint { font-size: 10px; }
-    .wg-quiet { font-size: 10px; }
+    .wg-hud { font-size: 10px; }
 }
