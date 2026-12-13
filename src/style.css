@@ -791,3 +791,41 @@ body { color: #F5DABF; }
 .wg-grid-head.is-bad { color: #E8A6A6; font-weight: 700; }
 .wg-grid-head .wg-word-retry { line-height: inherit; vertical-align: baseline; }
 .wg-word-retry { border: 0; background: none; padding: 0 4px; color: #F5DABF; font: inherit; font-size: inherit; font-weight: 800; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+/* ---------- the word could not be fetched: the round is locked, not lost ---------- */
+.wg-play { position: relative; }
+.wg-grid-head.is-off { visibility: hidden; }
+.wg-play.is-locked > *:not(.wg-lock) { opacity: 0.3; pointer-events: none; filter: saturate(0.4); }
+.wg-lock {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 8px;
+    border-radius: 14px;
+    background: rgba(15, 61, 58, 0.72);
+    text-align: center;
+}
+.wg-lock-msg { margin: 0; font-size: 15px; font-weight: 800; line-height: 1.55; color: #F5DABF; }
+.wg-lock-btn {
+    min-width: 176px;
+    height: 46px;
+    padding: 0 22px;
+    border: 0;
+    border-radius: 12px;
+    background: #F5DABF;
+    color: #6C151E;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 800;
+    cursor: pointer;
+}
+.wg-lock-btn:active { background: #E8C4A6; transform: translateY(1px); }
+@media (max-height: 600px) {
+    .wg-lock { gap: 10px; }
+    .wg-lock-msg { font-size: 13.5px; }
+    .wg-lock-btn { min-width: 160px; height: 42px; font-size: 14px; }
+}
