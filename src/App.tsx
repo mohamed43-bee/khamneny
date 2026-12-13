@@ -731,9 +731,9 @@ function Tiles({ guess, marks }: { guess: string; marks?: Mark[] }) {
 }
 
 // One frame for every panel: backdrop, card, title row, close button.
-function ModalCard({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+function ModalCard({ title, onClose, children, panel }: { title: string; onClose: () => void; children: React.ReactNode; panel?: string }) {
     return (
-        <div className="wg-modal" role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
+        <div className={`wg-modal${panel ? ` is-${panel}` : ''}`} role="dialog" aria-modal="true" aria-label={title} onClick={onClose}>
             <div className="wg-modal-card" onClick={(event) => event.stopPropagation()}>
                 <div className="wg-modal-top">
                     <span className="wg-modal-title">{title}</span>
@@ -833,7 +833,7 @@ export function App() {
 
     const [draft, setDraft] = useState('');
     const draftRef = useRef('');
-    const [modal, setModal] = useState<'help' | 'stats' | 'hint' | 'settings' | 'shop' | 'board' | null>(null);
+    const [modal, setModal] = useState<'help' | 'name' | 'stats' | 'hint' | 'settings' | 'shop' | 'board' | null>(null);
     const [peek, setPeek] = useState(false);
     const [shopMessage, setShopMessage] = useState('');
     const [lbTab, setLbTab] = useState<'all' | 'me'>('me');
@@ -846,6 +846,8 @@ export function App() {
     const [adminMsg, setAdminMsg] = useState('');
     const [adminWord, setAdminWord] = useState('');
     const [wordOverride, setWordOverride] = useState('');
+    // Second and last name ask: once, on the end screen of the first finished round.
+    const [endNameAsk, setEndNameAsk] = useState(false);
     // Nothing is scored until today's word has come back from the server.
     const [wordLoaded, setWordLoaded] = useState(false);
     // The guess dictionary is its own file, fetched after the first paint.
@@ -896,11 +898,31 @@ export function App() {
     }, [savedProfile, me, writeProfile]);
 
     // First visit on a device: show «إزاي تلعب» once, then remember it.
+    // Two asks at most: the first before a round, the second on the first end screen.
+    useEffect(() => {
+        if (me.name || state.status === 'playing') return;
+        try {
+            if (localStorage.getItem('kelma-name-asked2')) return;
+            localStorage.setItem('kelma-name-asked2', '1');
+            setEndNameAsk(true);
+        } catch {
+            /* storage blocked */
+        }
+    }, [me.name, state.status]);
+
     useEffect(() => {
         try {
-            if (localStorage.getItem('kelma-help-seen')) return;
-            setModal('help');
-            localStorage.setItem('kelma-help-seen', '1');
+            if (!localStorage.getItem('kelma-name-asked')) {
+                localStorage.setItem('kelma-name-asked', '1');
+                if (!me.name) {
+                    setModal('name');
+                    return;
+                }
+            }
+            if (!localStorage.getItem('kelma-help-seen')) {
+                localStorage.setItem('kelma-help-seen', '1');
+                setModal('help');
+            }
         } catch {
             /* storage blocked: leave the game as it is */
         }
@@ -1060,6 +1082,35 @@ export function App() {
             }
         },
         [answerDisplay, beep, me, writeProfile, writeProgress, say, state.hinted, today],
+    );
+
+    // Saving the name from the end-screen ask.
+    const saveName = useCallback(() => {
+        const name = nameDraft.trim().slice(0, 14);
+        if (!name) return;
+        writeProfile({ ...me, name });
+        if (!TEST_MODE && me.pid && name !== me.name) pushName(me.pid, name).catch(() => undefined);
+    }, [nameDraft, me, writeProfile]);
+
+    // The one-time name ask, before the first round. Skipping still counts as asked.
+    const closeName = useCallback(
+        (skip: boolean) => {
+            const name = nameDraft.trim().slice(0, 14);
+            if (!skip && name) {
+                writeProfile({ ...me, name });
+                if (!TEST_MODE && me.pid && name !== me.name) pushName(me.pid, name).catch(() => undefined);
+            }
+            setModal(null);
+            try {
+                if (!localStorage.getItem('kelma-help-seen')) {
+                    localStorage.setItem('kelma-help-seen', '1');
+                    setTimeout(() => setModal('help'), 250);
+                }
+            } catch {
+                /* storage blocked */
+            }
+        },
+        [nameDraft, me, writeProfile],
     );
 
     const submit = useCallback(() => {
@@ -1262,7 +1313,9 @@ export function App() {
 
     const showEnd = state.status !== 'playing' && !peek;
     const modalTitle =
-        modal === 'help'
+        modal === 'name'
+            ? 'أهلاً بيك'
+            : modal === 'help'
             ? 'إزاي تلعب'
             : modal === 'stats'
               ? 'إحصائياتك'
@@ -1371,6 +1424,34 @@ export function App() {
                                 <em>أطول سلسلة</em>
                             </div>
                         </div>
+                        {endNameAsk && !me.name ? (
+                            <div className="wg-end-name is-loss">
+                                <p>لو حابب اسمك يبان في لوحة الشرف، اكتبه هنا.</p>
+                                <div className="wg-end-name-row">
+                                    <input
+                                        value={nameDraft}
+                                        maxLength={14}
+                                        placeholder="اكتب اسمك"
+                                        aria-label="اسمك"
+                                        onChange={(event) => setNameDraft(event.target.value)}
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            saveName();
+                                            setEndNameAsk(false);
+                                        }}
+                                        disabled={!nameDraft.trim()}
+                                    >
+                                        احفظ
+                                    </button>
+                                </div>
+                                <button type="button" className="wg-name-skip" onClick={() => setEndNameAsk(false)}>
+                                    بعدين
+                                </button>
+                            </div>
+                        ) : (
+                            <>
                         <p className="wg-end-cap">توزيع محاولاتك</p>
                         <div className="wg-chart" aria-label="توزيع المحاولات">
                             {dist.map((count, index) => (
@@ -1384,6 +1465,8 @@ export function App() {
                                 </div>
                             ))}
                         </div>
+                            </>
+                        )}
                         <div className="wg-end-actions">
                             <CopyButton text={shareText} label="شارك نتيجتك" />
                             <button type="button" className="wg-end-secondary" onClick={() => setPeek(true)}>
@@ -1459,7 +1542,35 @@ export function App() {
                 ) : null}
 
                 {modal && modal !== 'shop' ? (
-                    <ModalCard title={modalTitle} onClose={() => setModal(null)}>
+                    <ModalCard panel={modal} title={modalTitle} onClose={() => (modal === 'name' ? closeName(true) : setModal(null))}>
+                        {modal === 'name' ? (
+                            <>
+                                <p className="wg-modal-p">
+                                    قبل ما تبدأ، اكتب اسمك يبان في لوحة الشرف مع باقي اللاعبين. تقدر تغيّره بعدين من اللوحة.
+                                </p>
+                                <div className="wg-name-row">
+                                    <input
+                                        value={nameDraft}
+                                        maxLength={14}
+                                        placeholder="اكتب اسمك"
+                                        aria-label="اسمك"
+                                        onChange={(event) => setNameDraft(event.target.value)}
+                                    />
+                                    <button
+                                        type="button"
+                                        className="wg-name-save"
+                                        onClick={() => closeName(false)}
+                                        disabled={!nameDraft.trim()}
+                                    >
+                                        احفظ
+                                    </button>
+                                </div>
+                                <button type="button" className="wg-name-skip" onClick={() => closeName(true)}>
+                                    بعدين
+                                </button>
+                            </>
+                        ) : null}
+
                         {modal === 'help' ? (
                             <>
                                 <p className="wg-modal-p">
@@ -1771,4 +1882,4 @@ export function App() {
             </div>
         </FileCard>
     );
-            }
+    }
