@@ -1,7 +1,7 @@
 // Builds the site in place: app.js, app.css and dict.js next to index.html.
 // index.html already points at those three names, so a rebuild needs no edits.
 import { build } from 'esbuild';
-import { readFileSync } from 'node:fs';
+import { readFileSync, appendFileSync } from 'node:fs';
 
 const common = {
     bundle: true,
@@ -24,6 +24,8 @@ await build({
 
 // The guess dictionary, loaded by the app after the first paint.
 await build({ ...common, entryPoints: ['src/pack.ts'], outfile: 'dict.js' });
+
+appendFileSync('app.css', readFileSync('src/help-bg.css', 'utf8'));
 
 console.log(
     'app.js', readFileSync('app.js', 'utf8').length,
