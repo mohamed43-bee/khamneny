@@ -282,9 +282,15 @@ function scoresUrl(day: string): string {
     return `${SCORES_API.url}/rest/v1/scores?select=${cols.join(',')}&day=eq.${day}&order=created_at.desc&limit=500`;
 }
 
+// The hall of fame lists players who set a name. A row that never got one
+// (the default «لاعب») stays off the board entirely, with no rank.
 function newestPerPlayer(rows: ScoreRow[]): ScoreRow[] {
     const seen = new Set<string>();
-    const newest = rows.filter((row) => {
+    const named = rows.filter((row) => {
+        const name = (row.name || '').trim();
+        return name.length > 0 && name !== 'لاعب';
+    });
+    const newest = named.filter((row) => {
         if (seen.has(row.id)) return false;
         seen.add(row.id);
         return true;
@@ -2178,4 +2184,4 @@ export function App() {
             </div>
         </FileCard>
     );
-            }
+        }
