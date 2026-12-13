@@ -509,11 +509,14 @@ body { color: #F5DABF; }
 .wg-cal-cell.is-won { background: #F5DABF; border-color: #F5DABF; color: #6C151E; }
 .wg-cal-cell.is-lost { background: #43090F; border-color: #43090F; color: #C9A78E; }
 
-.wg-badge { background: #154B46; border-color: rgba(245,218,191,0.20); }
-.wg-badge.is-done { border-color: #F5DABF; }
+.wg-badge { background: #154B46; border-color: rgba(245,218,191,0.20); opacity: 0.62; }
+.wg-badge.is-done { background: #F5DABF; border-color: #F5DABF; opacity: 1; }
+.wg-badge.is-done .wg-badge-name { color: #6C151E; }
+.wg-badge.is-done .wg-badge-detail { color: #7B2A32; }
 .wg-badge-name { color: #F5DABF; }
 .wg-badge-detail { color: #E0BC9E; }
 .wg-badge-icon { color: #F5DABF; display: grid; place-items: center; }
+.wg-badge.is-done .wg-badge-icon { color: #6C151E; }
 .wg-badge-icon.is-off { color: rgba(245,218,191,0.45); }
 
 .wg-lb li { background: #154B46; border-color: rgba(245,218,191,0.20); color: #F5DABF; }
