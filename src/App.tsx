@@ -38,6 +38,11 @@ const TYPEABLE = new Set(RAW_ROWS.flat().map((label) => FOLD[label] ?? label));
 type Mark = 'correct' | 'present' | 'absent';
 type Status = 'playing' | 'won' | 'lost';
 
+// The onboarding example is a real guess scored against a real answer, so the
+// letters on the tiles and their colours can never disagree.
+const DEMO_GUESS = 'بلوزه';
+const DEMO_ANSWER = 'مطبخه';
+
 const EX_RIGHT: Mark[] = ['correct', 'absent', 'absent', 'absent', 'absent'];
 const EX_WRONG_SPOT: Mark[] = ['absent', 'absent', 'present', 'absent', 'absent'];
 const EX_MISSING: Mark[] = ['absent', 'absent', 'absent', 'absent', 'absent'];
@@ -1780,7 +1785,7 @@ export function App() {
                         {modal === 'intro' ? (
                             <>
                                 <div className="wg-ex">
-                                    <Tiles guess="مكتبه" marks={['correct', 'present', 'absent', 'absent', 'absent'] as Mark[]} />
+                                    <Tiles guess={DEMO_GUESS} marks={scoreGuess(DEMO_GUESS, DEMO_ANSWER)} />
                                 </div>
                                 <p className="wg-modal-p">خمّن كلمة من ٥ حروف في ٦ محاولات.</p>
                                 <p className="wg-modal-p">
@@ -2173,4 +2178,4 @@ export function App() {
             </div>
         </FileCard>
     );
-}
+            }
