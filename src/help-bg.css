@@ -1,0 +1,8 @@
+/* Help sheet: the plaster texture behind a dark wash. Appended by the build scripts
+   so esbuild never tries to resolve the image path. */
+.wg-modal.is-help .wg-modal-card {
+    background-color: #415230;
+    background-image: linear-gradient(rgba(0,0,0,0.55), rgba(0,0,0,0.55)), url(texture.jpg);
+    background-size: cover;
+    background-position: center;
+}
