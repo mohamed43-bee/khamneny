@@ -619,7 +619,7 @@ body { color: #F5DABF; }
 /* Above the grid: the goal, then the first-timer nudge. */
 .wg-grid-head { margin: 2px 0 0; text-align: center; font-size: 13px; font-weight: 800; color: #F5DABF; }
 /* The answer sits under the grid, blurred so a screenshot or a squint gets nothing. */
-.wg-answer-peek { margin: 6px 0 0; text-align: center; font-size: 12px; font-weight: 700; color: #E0BC9E; }
+.wg-answer-peek { margin: 5px auto 0; display: block; width: fit-content; padding: 3px 12px; border-radius: 999px; border: 1px dashed rgba(245,218,191,0.30); background: rgba(245,218,191,0.07); text-align: center; font-size: 12px; font-weight: 700; color: #E0BC9E; }
 .wg-answer-blur {
     display: inline-block;
     filter: blur(7px);
@@ -668,4 +668,4 @@ body { color: #F5DABF; }
     .wg-answer-peek { font-size: 9px; margin: 1px 0 0; }
     .wg-first-hint { font-size: 10px; }
     .wg-quiet { font-size: 10px; }
-                             }
+}
