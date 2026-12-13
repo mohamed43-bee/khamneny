@@ -395,14 +395,24 @@ async function loadDayCounter(day: string): Promise<DayCounter | null> {
     return rows[0] ?? { entered: 0, solved: 0 };
 }
 
-async function loadDayOverride(day: string): Promise<string> {
-    if (!SCORES_API.url || !SCORES_API.key) return '';
-    const res = await fetchWithTimeout(`${SCORES_API.url}/rest/v1/words?day=eq.${day}&select=word`, {
-        headers: { apikey: SCORES_API.key, Authorization: `Bearer ${SCORES_API.key}` },
-    });
-    if (!res.ok) return '';
-    const rows = (await res.json()) as { word: string }[];
-    return rows[0]?.word ?? '';
+// 'word' means the server answered with today's word, 'missing' means the day has
+// no row at all, and 'error' means we do not know what today's word is. The game
+// only falls back to the built-in list on 'missing'.
+type WordLookup = { state: 'word'; word: string } | { state: 'missing' } | { state: 'error' };
+
+async function loadDayOverride(day: string): Promise<WordLookup> {
+    if (!SCORES_API.url || !SCORES_API.key) return { state: 'missing' };
+    try {
+        const res = await fetchWithTimeout(`${SCORES_API.url}/rest/v1/words?day=eq.${day}&select=word`, {
+            headers: { apikey: SCORES_API.key, Authorization: `Bearer ${SCORES_API.key}` },
+        });
+        if (!res.ok) return { state: 'error' };
+        const rows = (await res.json()) as { word: string }[];
+        const word = (rows[0]?.word ?? '').trim();
+        return word ? { state: 'word', word } : { state: 'missing' };
+    } catch {
+        return { state: 'error' };
+    }
 }
 
 // One entry per device per day: the database decides whether to count it.
@@ -1261,15 +1271,20 @@ export function App() {
     // Second and last name ask: once, on the end screen of the first finished round.
     const [endNameAsk, setEndNameAsk] = useState(false);
     // Nothing is scored until today's word has come back from the server.
-    const [wordLoaded, setWordLoaded] = useState(false);
+    const [wordState, setWordState] = useState<'loading' | 'ok' | 'missing' | 'error'>('loading');
+    const [wordTry, setWordTry] = useState(0);
+    const wordLoaded = wordState === 'ok' || wordState === 'missing';
     // The guess dictionary is its own file, fetched after the first paint.
     const [dictReady, setDictReady] = useState(() => acceptedReady());
     const [counter, setCounter] = useState<{ entered: number; solved: number } | null>(null);
 
     // A word set from the admin panel wins over the built-in pick for today.
     const overrideWord = wordOverride.trim();
-    const answer = overrideWord.length === WORD_LENGTH ? normalise(overrideWord) : ANSWERS[answerIndex];
-    const answerDisplay = overrideWord.length === WORD_LENGTH ? overrideWord : DISPLAY[answerIndex];
+    // A locally picked word is only allowed when the day genuinely has no row: an
+    // unanswered request must never turn into a different word for the player.
+    const localWordAllowed = wordState === 'missing';
+    const answer = overrideWord.length === WORD_LENGTH ? normalise(overrideWord) : localWordAllowed ? ANSWERS[answerIndex] : '';
+    const answerDisplay = overrideWord.length === WORD_LENGTH ? overrideWord : localWordAllowed ? DISPLAY[answerIndex] : '';
     const shopButton = useRef<HTMLButtonElement>(null);
     const [error, setError] = useState<string | null>(null);
     const [shake, setShake] = useState(0);
@@ -1369,19 +1384,26 @@ export function App() {
     // Today's word can be overridden from the admin panel; otherwise the built-in pick stands.
     useEffect(() => {
         let alive = true;
-        setWordLoaded(false);
+        setWordState('loading');
         loadDayOverride(today)
-            .then((word) => {
-                if (alive && word) setWordOverride(word);
+            .then((found) => {
+                if (!alive) return;
+                if (found.state === 'word') {
+                    setWordOverride(found.word);
+                    setWordState('ok');
+                } else if (found.state === 'missing') {
+                    setWordState('missing');
+                } else {
+                    setWordState('error');
+                }
             })
-            .catch(() => undefined)
-            .finally(() => {
-                if (alive) setWordLoaded(true);
+            .catch(() => {
+                if (alive) setWordState('error');
             });
         return () => {
             alive = false;
         };
-    }, [today]);
+    }, [today, wordTry]);
 
     // The code is checked in the database, never in this page. Setting today's
     // word to the word already in play changes nothing, so a right code proves
@@ -2093,7 +2115,16 @@ export function App() {
                 ) : (
                     <>
                         <p className="wg-grid-head">خمّن كلمة النهاردة 😉</p>
-                        {me.played === 0 && guesses.length === 0 ? (
+                        {wordState === 'loading' ? (
+                            <p className="wg-first-hint">بجيب كلمة النهاردة…</p>
+                        ) : wordState === 'error' ? (
+                            <p className="wg-first-hint is-bad">
+                                مش قادر أجيب كلمة النهاردة.{' '}
+                                <button type="button" className="wg-word-retry" onClick={() => setWordTry((n) => n + 1)}>
+                                    حاول تاني
+                                </button>
+                            </p>
+                        ) : me.played === 0 && guesses.length === 0 ? (
                             <p className="wg-first-hint">اكتب أي كلمة من ٥ حروف واضغط تحقق</p>
                         ) : null}
                         <div className="wg-grid" aria-label="شبكة المحاولات">
@@ -2624,4 +2655,4 @@ export function App() {
             </div>
         </FileCard>
     );
-                                                                                 }
+}
