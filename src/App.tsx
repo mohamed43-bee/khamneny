@@ -40,8 +40,8 @@ type Status = 'playing' | 'won' | 'lost';
 
 // The onboarding example is a real guess scored against a real answer, so the
 // letters on the tiles and their colours can never disagree.
-const DEMO_GUESS = 'بلوزه';
-const DEMO_ANSWER = 'مطبخه';
+const DEMO_GUESS = 'تخمين';
+const DEMO_ANSWER = 'تمثال';
 
 const EX_RIGHT: Mark[] = ['correct', 'absent', 'absent', 'absent', 'absent'];
 const EX_WRONG_SPOT: Mark[] = ['absent', 'absent', 'present', 'absent', 'absent'];
@@ -1849,7 +1849,7 @@ export function App() {
                     </div>
                 ) : (
                     <>
-                        <p className="wg-grid-head">خمّن كلمة النهاردة</p>
+                        <p className="wg-grid-head">خمّن كلمة النهاردة 😉</p>
                         {me.played === 0 && guesses.length === 0 ? (
                             <p className="wg-first-hint">اكتب أي كلمة من ٥ حروف واضغط تحقق</p>
                         ) : null}
@@ -1980,15 +1980,15 @@ export function App() {
                                     بس مكان تاني، رمادي يبقى مش في الكلمة خالص.
                                 </p>
                                 <div className="wg-ex">
-                                    <Tiles guess="مكتبه" marks={EX_RIGHT} />
+                                    <Tiles guess="تخمين" marks={EX_RIGHT} />
                                     <p>يعني إن الحرف ده في الكلمة وفي نفس المكان</p>
                                 </div>
                                 <div className="wg-ex">
-                                    <Tiles guess="مدرسه" marks={EX_WRONG_SPOT} />
+                                    <Tiles guess="تخمين" marks={EX_WRONG_SPOT} />
                                     <p>يعني إن الحرف ده في الكلمة بس في مكان تاني</p>
                                 </div>
                                 <div className="wg-ex">
-                                    <Tiles guess="يتاكل" marks={EX_MISSING} />
+                                    <Tiles guess="تخمين" marks={EX_MISSING} />
                                     <p>يعني إن الحرف ده مش في الكلمة خالص</p>
                                 </div>
                                 <p className="wg-modal-p">
@@ -2365,4 +2365,4 @@ export function App() {
             </div>
         </FileCard>
     );
-                            }
+    }
