@@ -1543,6 +1543,7 @@ export function App() {
     return (
         <FileCard lang="ar" dir="rtl">
             <div className="wg">
+                {confetti > 0 ? <Confetti key={confetti} /> : null}
                 <>
                 <div className="wg-icons">
                     <button type="button" className="wg-icon" onClick={() => setModal('board')} aria-label="المتصدرين">
@@ -2172,4 +2173,4 @@ export function App() {
             </div>
         </FileCard>
     );
-                        }
+}
