@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>سكربت لوحة المتصدرين — كلمة اليوم</title>
+<meta name="theme-color" content="#6C151E" />
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+<style>
+  html, body { margin: 0; min-height: 100%; background: #6C151E; color: #F5DABF; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif; padding: 14px 12px 26px; }
+  .wrap { max-width: 560px; margin: 0 auto; display: grid; gap: 12px; }
+  h1 { margin: 0; font-size: 20px; font-weight: 800; line-height: 1.3; }
+  p { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.8; color: #EBD0B8; }
+  .card { background: #0F3D3A; border: 1px solid rgba(245,218,191,0.28); border-radius: 10px; padding: 12px; display: grid; gap: 10px; }
+  button.copy {
+    width: 100%;
+    min-height: 52px;
+    border-radius: 999px;
+    border: 1px solid #F5DABF;
+    background: #F5DABF;
+    color: #6C151E;
+    font: inherit;
+    font-size: 17px;
+    font-weight: 800;
+    cursor: pointer;
+  }
+  button.copy:active { transform: translateY(1px); }
+  .note { margin: 0; font-size: 12px; font-weight: 700; color: #C9A78E; min-height: 18px; text-align: center; }
+  pre {
+    margin: 0;
+    direction: ltr;
+    text-align: left;
+    white-space: pre;
+    overflow: auto;
+    max-height: 46vh;
+    padding: 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(245,218,191,0.20);
+    background: #154B46;
+    color: #F5DABF;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.5;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  .steps { margin: 0; padding-inline-start: 18px; font-size: 13px; font-weight: 600; line-height: 1.9; color: #EBD0B8; }
+  .back { display: inline-block; margin-top: 4px; font-size: 12px; font-weight: 700; color: #C9A78E; text-decoration: underline; text-underline-offset: 3px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>سكربت لوحة المتصدرين</h1>
+  <p>ده نفس الكود اللي بيشغّل ترتيب اللوحة على السيرفر. بتشغّله مرة واحدة بس.</p>
+  <div class="card">
+    <ol class="steps">
+      <li>دوس «انسخ السكربت»</li>
+      <li>افتح Supabase ← SQL Editor ← New query</li>
+      <li>الصق في المربع الكبير ودوس Run</li>
+    </ol>
+    <button type="button" class="copy" id="copy">انسخ السكربت</button>
+    <p class="note" id="note" role="status" aria-live="polite"></p>
+    <pre id="sql" tabindex="0">-- كلمة اليوم: لوحة المتصدرين الجديدة
+-- شغّل الكود ده كله مرة واحدة في Supabase -&gt; SQL Editor
+-- آمن لو شغّلته أكتر من مرة (if not exists / create or replace)
+
+-- 1) عمود وقت الحل بالثواني
+alter table public.scores add column if not exists secs int;
+
+-- 2) فهرس للقراءة اليومية (اللوحة بتقرا يوم واحد بس)
+create index if not exists scores_day_created_idx on public.scores (day, created_at desc);
+
+-- 3) أفضل 10 على الإطلاق: أطول سلسلة، ولو اتساووا الأعلى مستوى
+create or replace function public.board_alltime(p_limit int default 10)
+returns table (id text, name text, college text, level int, best_streak int, guesses int)
+language sql security definer set search_path = public
+as $$
+  with named as (
+    select s.id::text as id,
+           btrim(s.name) as name,
+           s.college::text as college,
+           coalesce(s.level, 1) as level,
+           s.streak as best_streak,
+           s.guesses,
+           s.created_at
+    from public.scores s
+    where s.name is not null and btrim(s.name) &lt;&gt; '' and btrim(s.name) &lt;&gt; 'لاعب'
+  ),
+  best as (
+    select distinct on (n.id) n.*
+    from named n
+    order by n.id, n.best_streak desc, n.level desc, n.created_at desc
+  )
+  select b.id, b.name, b.college, b.level, b.best_streak, b.guesses
+  from best b
+  order by b.best_streak desc, b.level desc, b.created_at desc
+  limit greatest(1, least(coalesce(p_limit, 10), 50));
+$$;
+
+-- 4) النهاردة: أقل محاولات، وبعدين أسرع وقت حل، وترجع أول 3 + صف صاحب الجهاز
+create or replace function public.board_today(p_day text, p_id text default null, p_limit int default 3)
+returns table (pos int, id text, name text, college text, level int, streak int, guesses int, secs int, is_me boolean)
+language sql security definer set search_path = public
+as $$
+  with named as (
+    select s.id::text as id,
+           btrim(s.name) as name,
+           s.college::text as college,
+           coalesce(s.level, 1) as level,
+           s.streak,
+           s.guesses,
+           s.secs,
+           s.created_at
+    from public.scores s
+    where s.day::text = p_day
+      and s.name is not null and btrim(s.name) &lt;&gt; '' and btrim(s.name) &lt;&gt; 'لاعب'
+  ),
+  one as (
+    select distinct on (n.id) n.*
+    from named n
+    order by n.id, n.created_at desc
+  ),
+  ranked as (
+    select row_number() over (
+             order by o.guesses asc, o.secs asc nulls last, o.streak desc, o.created_at asc
+           )::int as pos,
+           o.*
+    from one o
+  )
+  select r.pos, r.id, r.name, r.college, r.level, r.streak, r.guesses, r.secs,
+         (p_id is not null and r.id = p_id) as is_me
+  from ranked r
+  where r.pos &lt;= greatest(1, least(coalesce(p_limit, 3), 20))
+     or (p_id is not null and r.id = p_id)
+  order by r.pos;
+$$;
+
+-- 5) الكليات: عدد اللاعبين والنقط (كل فوز = 7 ناقص عدد المحاولات)
+create or replace function public.board_colleges(p_day text)
+returns table (college text, players int, points int)
+language sql security definer set search_path = public
+as $$
+  with named as (
+    select distinct on (s.id::text)
+           s.id::text as id,
+           s.college::text as college,
+           s.guesses
+    from public.scores s
+    where s.day::text = p_day
+      and s.name is not null and btrim(s.name) &lt;&gt; '' and btrim(s.name) &lt;&gt; 'لاعب'
+    order by s.id::text, s.created_at desc
+  )
+  select btrim(n.college) as college,
+         count(*)::int as players,
+         sum(greatest(1, 7 - least(n.guesses, 6)))::int as points
+  from named n
+  where n.college is not null and btrim(n.college) &lt;&gt; ''
+  group by btrim(n.college)
+  order by points desc, players desc, college;
+$$;
+
+-- 6) عدد الأسماء اللي على اللوحة النهاردة (لسطر الأدمن)
+create or replace function public.board_today_named(p_day text)
+returns int
+language sql security definer set search_path = public
+as $$
+  select count(distinct s.id::text)::int
+  from public.scores s
+  where s.day::text = p_day
+    and s.name is not null and btrim(s.name) &lt;&gt; '' and btrim(s.name) &lt;&gt; 'لاعب';
+$$;
+
+-- 7) تسجيل وقت الحل على صف اللاعب في اليوم
+create or replace function public.set_score_time(p_id text, p_day text, p_secs int)
+returns void
+language sql security definer set search_path = public
+as $$
+  update public.scores s
+  set secs = greatest(1, least(coalesce(p_secs, 1), 7200))
+  where s.id::text = p_id and s.day::text = p_day;
+$$;
+
+-- 8) السماح للصفحة (anon) تنادي الدوال
+grant execute on function public.board_alltime(int) to anon, authenticated;
+grant execute on function public.board_today(text, text, int) to anon, authenticated;
+grant execute on function public.board_colleges(text) to anon, authenticated;
+grant execute on function public.board_today_named(text) to anon, authenticated;
+grant execute on function public.set_score_time(text, text, int) to anon, authenticated;
+
+-- 9) تأكيد إن كل حاجة موجودة (لازم تشوف 5 دوال و secs)
+select proname from pg_proc
+where proname in ('board_alltime','board_today','board_colleges','board_today_named','set_score_time')
+order by proname;
+select column_name, data_type from information_schema.columns
+where table_name = 'scores' and column_name = 'secs';</pre>
+  </div>
+  <p>الكود آمن لو اتشغّل أكتر من مرة. لو زرار النسخ مش بيشتغل عندك، النص بيتحدد لوحده — دوس مطوّل عليه واختار «نسخ».</p>
+  <a class="back" href="./">رجوع للعبة</a>
+</div>
+<script>
+(function () {
+  var btn = document.getElementById('copy');
+  var pre = document.getElementById('sql');
+  var note = document.getElementById('note');
+  function selectAll() {
+    var range = document.createRange();
+    range.selectNodeContents(pre);
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+  function fallback() {
+    selectAll();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    if (ok) {
+      note.textContent = 'اتنسخ ✓';
+      var sel = window.getSelection();
+      if (sel) sel.removeAllRanges();
+    } else {
+      note.textContent = 'النص محدد — دوس مطوّل عليه واختار نسخ';
+    }
+  }
+  btn.addEventListener('click', function () {
+    note.textContent = '...';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(pre.textContent).then(function () {
+        note.textContent = 'اتنسخ ✓';
+      }).catch(fallback);
+    } else {
+      fallback();
+    }
+  });
+})();
+</script>
+</body>
+</html>
