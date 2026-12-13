@@ -1272,6 +1272,7 @@ export function App() {
     const [endNameAsk, setEndNameAsk] = useState(false);
     // Nothing is scored until today's word has come back from the server.
     const [wordState, setWordState] = useState<'loading' | 'ok' | 'missing' | 'error'>('loading');
+    const wordFails = useRef(0);
     const [wordTry, setWordTry] = useState(0);
     const wordLoaded = wordState === 'ok' || wordState === 'missing';
     // The guess dictionary is its own file, fetched after the first paint.
@@ -1316,6 +1317,7 @@ export function App() {
 
     const playing = state.status === 'playing';
     const guesses = state.guesses ?? [];
+    const firstHint = wordState === 'ok' && me.played === 0 && guesses.length === 0;
 
     // One-off balance change: the starting wallet is 40 now, so every saved
     // profile above that drops to 40 exactly once (eco marks it as done).
@@ -1384,24 +1386,39 @@ export function App() {
     // Today's word can be overridden from the admin panel; otherwise the built-in pick stands.
     useEffect(() => {
         let alive = true;
+        let retry: number | null = null;
         setWordState('loading');
+        // A one-second blip should never reach the player: try twice, quietly, before saying anything.
+        const failed = () => {
+            wordFails.current += 1;
+            if (wordFails.current <= 2) {
+                retry = window.setTimeout(() => {
+                    if (alive) setWordTry((n) => n + 1);
+                }, 1200 * wordFails.current);
+                return;
+            }
+            setWordState('error');
+        };
         loadDayOverride(today)
             .then((found) => {
                 if (!alive) return;
                 if (found.state === 'word') {
+                    wordFails.current = 0;
                     setWordOverride(found.word);
                     setWordState('ok');
                 } else if (found.state === 'missing') {
+                    wordFails.current = 0;
                     setWordState('missing');
                 } else {
-                    setWordState('error');
+                    failed();
                 }
             })
             .catch(() => {
-                if (alive) setWordState('error');
+                if (alive) failed();
             });
         return () => {
             alive = false;
+            if (retry !== null) window.clearTimeout(retry);
         };
     }, [today, wordTry]);
 
@@ -2117,18 +2134,14 @@ export function App() {
                         {wordState === 'loading' ? (
                             <p className="wg-grid-head">بجيب كلمة النهاردة…</p>
                         ) : wordState === 'error' ? (
-                            <p className="wg-grid-head is-bad">
-                                مش قادر أجيب كلمة النهاردة.{' '}
-                                <button type="button" className="wg-word-retry" onClick={() => setWordTry((n) => n + 1)}>
-                                    حاول تاني
-                                </button>
+                            <p className="wg-grid-head is-off" aria-hidden="true">
+                                خمّن كلمة النهاردة 😉
                             </p>
                         ) : (
                             <p className="wg-grid-head">خمّن كلمة النهاردة 😉</p>
                         )}
-                        {wordState === 'word' && me.played === 0 && guesses.length === 0 ? (
-                            <p className="wg-first-hint">اكتب أي كلمة من ٥ حروف واضغط تحقق</p>
-                        ) : null}
+                        {firstHint ? <p className="wg-first-hint">اكتب أي كلمة من ٥ حروف واضغط تحقق</p> : null}
+                        <div className={`wg-play${wordState === 'error' ? ' is-locked' : ''}`}>
                         <div className="wg-grid" aria-label="شبكة المحاولات">
                             {gridRows.map((row, index) => {
                                 const isWinRow = index === guesses.length - 1 && state.status === 'won';
@@ -2144,7 +2157,7 @@ export function App() {
                             })}
                         </div>
 
-                        {playing || reveal ? (
+                        {(playing || reveal) && (reveal || (wordLoaded && !firstHint)) ? (
                             <p className={`wg-answer-peek${reveal ? ' is-open' : ''}`} aria-hidden="true">
                                 <span className="wg-answer-blur">الإجابة: {answerDisplay}</span>
                             </p>
@@ -2183,6 +2196,26 @@ export function App() {
                                 رجّع النتيجة
                             </button>
                         )}
+                        {wordState === 'error' ? (
+                            <div className="wg-lock" role="status">
+                                <p className="wg-lock-msg">
+                                    النت مش واصل.
+                                    <br />
+                                    كلمة النهاردة مجتش
+                                </p>
+                                <button
+                                    type="button"
+                                    className="wg-lock-btn"
+                                    onClick={() => {
+                                        wordFails.current = 0;
+                                        setWordTry((n) => n + 1);
+                                    }}
+                                >
+                                    جرب تاني
+                                </button>
+                            </div>
+                        ) : null}
+                        </div>
                     </>
                 )}
 
@@ -2657,4 +2690,4 @@ export function App() {
             </div>
         </FileCard>
     );
-                        }
+        }
