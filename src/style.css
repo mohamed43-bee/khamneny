@@ -600,3 +600,13 @@ body { color: #F5DABF; }
 .wg-lb-colleges li.is-top-1 .wg-lb-guess,
 .wg-lb-colleges li.is-top-1 b,
 .wg-lb-colleges li.is-top-1 em { color: #6C151E; }
+
+/* First visit: one short explainer and one line above the empty grid. */
+.wg-first-hint {
+    margin: 0 0 6px;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 700;
+    color: #E0BC9E;
+}
+.wg-intro-go { width: 100%; margin-top: 4px; }
