@@ -1178,7 +1178,9 @@ function InstallGuide() {
                             <path d="M11 8h22M11 36h22" stroke="rgba(245,218,191,0.38)" />
                         </svg>
                     </span>
-                    <p>اختار «إضافة إلى الشاشة الرئيسية»</p>
+                    <p>
+                        اختار Install and create shortcut (أو «تثبيت التطبيق» لو الكروم عربي)
+                    </p>
                 </li>
             </ol>
             <p className="wg-modal-note">ده بيفتح اللعبة على طول من غير ما تدور عليها في المتصفح.</p>
@@ -2622,4 +2624,4 @@ export function App() {
             </div>
         </FileCard>
     );
-        }
+                                                                                 }
