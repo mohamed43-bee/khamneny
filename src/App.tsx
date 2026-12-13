@@ -1018,6 +1018,10 @@ export function App() {
     const draftRef = useRef('');
     const [modal, setModal] = useState<'help' | 'intro' | 'name' | 'stats' | 'hint' | 'settings' | 'shop' | 'board' | null>(null);
     const [peek, setPeek] = useState(false);
+    // On a win the answer under the grid opens for a moment before the results
+    // take the screen, so the word is actually seen.
+    const [reveal, setReveal] = useState(false);
+    const revealTimer = useRef<number | null>(null);
     const [shopMessage, setShopMessage] = useState('');
     const [lbTab, setLbTab] = useState<'all' | 'colleges'>('all');
     const [lbAllRows, setLbAllRows] = useState<ScoreRow[] | null>(null);
@@ -1253,6 +1257,13 @@ export function App() {
         return () => clearTimeout(id);
     }, [toast]);
 
+    useEffect(
+        () => () => {
+            if (revealTimer.current) window.clearTimeout(revealTimer.current);
+        },
+        [],
+    );
+
     const say = useCallback((text: string, tone: 'info' | 'win' | 'bad' = 'info') => {
         setToast({ id: Date.now(), text, tone });
     }, []);
@@ -1348,6 +1359,13 @@ export function App() {
                 setConfetti((count) => count + 1);
                 beep(WIN);
                 say(`صح! الإجابة كانت ${answerDisplay}. +${me.double ? reward * 2 : reward} كوينز`, 'win');
+                // The strip opens on the win and holds before the results come in.
+                if (revealTimer.current) window.clearTimeout(revealTimer.current);
+                setReveal(true);
+                revealTimer.current = window.setTimeout(() => {
+                    revealTimer.current = null;
+                    setReveal(false);
+                }, 1200);
             } else {
                 beep(LOSS);
                 say(`الإجابة كانت ${answerDisplay}`, 'bad');
@@ -1630,7 +1648,7 @@ export function App() {
         );
     };
 
-    const showEnd = state.status !== 'playing' && !peek;
+    const showEnd = state.status !== 'playing' && !peek && !reveal;
     const modalTitle =
         modal === 'name'
             ? 'أهلاً بيك'
@@ -1850,8 +1868,8 @@ export function App() {
                             })}
                         </div>
 
-                        {playing ? (
-                            <p className="wg-answer-peek" aria-hidden="true">
+                        {playing || reveal ? (
+                            <p className={`wg-answer-peek${reveal ? ' is-open' : ''}`} aria-hidden="true">
                                 <span className="wg-answer-blur">الإجابة: {answerDisplay}</span>
                             </p>
                         ) : null}
@@ -1868,7 +1886,7 @@ export function App() {
                             </p>
                         ) : null}
 
-                        {playing ? (
+                        {playing || reveal ? (
                             <div className="wg-keys" dir="ltr">
                                 {RAW_ROWS.map((row, rowIndex) => (
                                     <div className="wg-keyrow" key={`row-${rowIndex}`}>
@@ -2347,4 +2365,4 @@ export function App() {
             </div>
         </FileCard>
     );
-            }
+}
