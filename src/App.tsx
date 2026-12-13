@@ -957,10 +957,10 @@ export function App() {
 
     const [draft, setDraft] = useState('');
     const draftRef = useRef('');
-    const [modal, setModal] = useState<'help' | 'name' | 'stats' | 'hint' | 'settings' | 'shop' | 'board' | null>(null);
+    const [modal, setModal] = useState<'help' | 'intro' | 'name' | 'stats' | 'hint' | 'settings' | 'shop' | 'board' | null>(null);
     const [peek, setPeek] = useState(false);
     const [shopMessage, setShopMessage] = useState('');
-    const [lbTab, setLbTab] = useState<'all' | 'me' | 'colleges'>('me');
+    const [lbTab, setLbTab] = useState<'all' | 'colleges'>('all');
     const [lbAllRows, setLbAllRows] = useState<ScoreRow[] | null>(null);
     const [collegeDraft, setCollegeDraft] = useState('');
     const [lbRows, setLbRows] = useState<ScoreRow[] | null>(null);
@@ -1038,16 +1038,14 @@ export function App() {
 
     useEffect(() => {
         try {
+            if (!localStorage.getItem('kelma-intro-seen')) {
+                localStorage.setItem('kelma-intro-seen', '1');
+                setModal('intro');
+                return;
+            }
             if (!localStorage.getItem('kelma-name-asked')) {
                 localStorage.setItem('kelma-name-asked', '1');
-                if (!me.name) {
-                    setModal('name');
-                    return;
-                }
-            }
-            if (!localStorage.getItem('kelma-help-seen')) {
-                localStorage.setItem('kelma-help-seen', '1');
-                setModal('help');
+                if (!me.name) setModal('name');
             }
         } catch {
             /* storage blocked: leave the game as it is */
@@ -1116,7 +1114,7 @@ export function App() {
     }, [today, adminOpen]);
 
     useEffect(() => {
-        if (modal !== 'board' || lbTab === 'me') return;
+        if (modal !== 'board') return;
         let alive = true;
         setLbError('');
         Promise.all([fetchScores(today), fetchScoreRows(today)])
@@ -1255,9 +1253,9 @@ export function App() {
             }
             setModal(null);
             try {
-                if (!localStorage.getItem('kelma-help-seen')) {
-                    localStorage.setItem('kelma-help-seen', '1');
-                    setTimeout(() => setModal('help'), 250);
+                if (!localStorage.getItem('kelma-name-asked') && !me.name) {
+                    localStorage.setItem('kelma-name-asked', '1');
+                    setTimeout(() => setModal('name'), 200);
                 }
             } catch {
                 /* storage blocked */
@@ -1441,7 +1439,7 @@ export function App() {
     // Where he sits on the board that is open right now.
     const myRowIndex = lbRows ? lbRows.findIndex((row) => row.id === me.pid) : -1;
     const myBoardStreak = lbTab === 'all' && myRowIndex >= 0 && lbRows ? lbRows[myRowIndex].streak : me.best || 0;
-    const myRank = lbTab === 'me' ? 1 : myRowIndex >= 0 ? myRowIndex + 1 : null;
+    const myRank = myRowIndex >= 0 ? myRowIndex + 1 : null;
     const myLevel = useMemo(() => levelOfXp(xpOf(me.history)), [me.history]);
 
     // College ranking, worked out from today's rows on the device: a win is worth
@@ -1497,6 +1495,8 @@ export function App() {
         modal === 'name'
             ? 'أهلاً بيك'
             : modal === 'help'
+            ? 'إزاي تلعب'
+            : modal === 'intro'
             ? 'إزاي تلعب'
             : modal === 'stats'
               ? 'إحصائياتك'
@@ -1665,6 +1665,9 @@ export function App() {
                     </div>
                 ) : (
                     <>
+                        {me.played === 0 && guesses.length === 0 ? (
+                            <p className="wg-first-hint">اكتب أي كلمة من ٥ حروف واضغط تحقق</p>
+                        ) : null}
                         <div className="wg-grid" aria-label="شبكة المحاولات">
                             {gridRows.map((row, index) => {
                                 const isWinRow = index === guesses.length - 1 && state.status === 'won';
@@ -1724,6 +1727,29 @@ export function App() {
 
                 {modal && modal !== 'shop' ? (
                     <ModalCard panel={modal} title={modalTitle} onClose={() => (modal === 'name' ? closeName(true) : setModal(null))}>
+                        {modal === 'intro' ? (
+                            <>
+                                <div className="wg-ex">
+                                    <Tiles guess="مكتبه" marks={['correct', 'present', 'absent', 'absent', 'absent'] as Mark[]} />
+                                </div>
+                                <p className="wg-modal-p">
+                                    الأخضر يعني الحرف في مكانه الصح، والأصفر يعني الحرف في الكلمة بس في مكان تاني.
+                                    الرمادي يعني الحرف مش في الكلمة خالص.
+                                </p>
+                                <p className="wg-modal-p">اكتب أي كلمة من ٥ حروف واضغط تحقق — مش لازم تكون الإجابة.</p>
+                                <button
+                                    type="button"
+                                    className="wg-name-save wg-intro-go"
+                                    onClick={() => {
+                                        setModal(null);
+                                        if (!me.name) setTimeout(() => setModal('name'), 200);
+                                    }}
+                                >
+                                    يلا نلعب
+                                </button>
+                            </>
+                        ) : null}
+
                         {modal === 'name' ? (
                             <>
                                 <p className="wg-modal-p">
@@ -1800,15 +1826,6 @@ export function App() {
                                     <button
                                         type="button"
                                         role="tab"
-                                        aria-selected={lbTab === 'me'}
-                                        className={lbTab === 'me' ? 'is-on' : ''}
-                                        onClick={() => setLbTab('me')}
-                                    >
-                                        الجهاز ده
-                                    </button>
-                                    <button
-                                        type="button"
-                                        role="tab"
                                         aria-selected={lbTab === 'all'}
                                         className={lbTab === 'all' ? 'is-on' : ''}
                                         onClick={() => setLbTab('all')}
@@ -1863,10 +1880,6 @@ export function App() {
                                             ))}
                                         </ol>
                                     )
-                                ) : lbTab === 'me' ? (
-                                    <p className="wg-modal-note">
-                                        على الجهاز ده انت لوحدك. الرقم اللي فوق هو أطول سلسلة وصلتلها.
-                                    </p>
                                 ) : !SCORES_API.url ? (
                                     <p className="wg-modal-note">الليدربورد العالمي لسه مش موصول بقاعدة بيانات.</p>
                                 ) : lbError ? (
@@ -2110,4 +2123,4 @@ export function App() {
             </div>
         </FileCard>
     );
-}
+                        }
