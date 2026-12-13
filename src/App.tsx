@@ -1089,6 +1089,103 @@ function CollegePicker({ value, onPick }: { value: string; onPick: (next: string
     );
 }
 
+// ---------- installing the game ----------
+// The line, the guide and the "already shown" flag are the same copy in one place.
+const INSTALL_LINE = 'تثبت تطبيق اللعبة عندك؟';
+const INSTALL_SEEN_KEY = 'kelma.install.v1';
+
+function installSeen(): boolean {
+    try {
+        return localStorage.getItem(INSTALL_SEEN_KEY) === '1';
+    } catch {
+        // No storage: stay quiet rather than nag on every win.
+        return true;
+    }
+}
+
+function markInstallSeen(): void {
+    try {
+        localStorage.setItem(INSTALL_SEEN_KEY, '1');
+    } catch {
+        /* nothing to save */
+    }
+}
+
+// The permanent line: the same words on the results screen and inside طريقة اللعب.
+function InstallLine({ onClick }: { onClick: () => void }) {
+    return (
+        <button type="button" className="wg-install-line" onClick={onClick}>
+            {INSTALL_LINE}
+        </button>
+    );
+}
+
+// After the first win, once per device: the same line plus a تثبيت button.
+function InstallTip({ onOpen, onDismiss }: { onOpen: () => void; onDismiss: () => void }) {
+    return (
+        <div className="wg-end-install">
+            <span>{INSTALL_LINE}</span>
+            <button type="button" className="wg-install-go" onClick={onOpen}>
+                تثبيت
+            </button>
+            <button type="button" className="wg-install-x" aria-label="إغلاق" onClick={onDismiss}>
+                ×
+            </button>
+        </div>
+    );
+}
+
+// Three small diagrams: the browser bar, the three dots, and the menu line.
+// Drawn, not screenshots, so nothing pretends to be his phone.
+function InstallGuide() {
+    return (
+        <>
+            <ol className="wg-install-steps">
+                <li>
+                    <span className="wg-install-art" aria-hidden="true">
+                        <svg viewBox="0 0 64 44" width="64" height="44" fill="none" stroke="#F5DABF" strokeWidth="1.5" strokeLinecap="round">
+                            <rect x="1.5" y="1.5" width="61" height="41" rx="7" />
+                            <path d="M1.5 17.5h61" />
+                            <path d="M7 9h24" stroke="rgba(245,218,191,0.45)" />
+                            <circle cx="56" cy="6" r="1.3" fill="#F5DABF" stroke="none" />
+                            <circle cx="56" cy="9" r="1.3" fill="#F5DABF" stroke="none" />
+                            <circle cx="56" cy="12" r="1.3" fill="#F5DABF" stroke="none" />
+                            <path d="M8 24h48M8 30h40M8 36h44" stroke="rgba(245,218,191,0.30)" />
+                        </svg>
+                    </span>
+                    <p>افتح اللعبة من كروم</p>
+                </li>
+                <li>
+                    <span className="wg-install-art" aria-hidden="true">
+                        <svg viewBox="0 0 64 44" width="64" height="44" fill="none">
+                            <circle cx="32" cy="22" r="17" fill="rgba(245,218,191,0.14)" stroke="#F5DABF" strokeWidth="1.5" />
+                            <circle cx="32" cy="14" r="2.4" fill="#F5DABF" />
+                            <circle cx="32" cy="22" r="2.4" fill="#F5DABF" />
+                            <circle cx="32" cy="30" r="2.4" fill="#F5DABF" />
+                        </svg>
+                    </span>
+                    <p>دوس على الزراير التلاتة فوق</p>
+                </li>
+                <li>
+                    <span className="wg-install-art" aria-hidden="true">
+                        <svg viewBox="0 0 64 44" width="64" height="44" fill="none" stroke="rgba(245,218,191,0.42)" strokeWidth="1.3">
+                            <rect x="5" y="2" width="54" height="12" rx="4" />
+                            <rect x="5" y="16" width="54" height="12" rx="4" fill="#F5DABF" stroke="#F5DABF" />
+                            <rect x="5" y="30" width="54" height="12" rx="4" />
+                            <rect x="10" y="20" width="4" height="4" rx="1" fill="#6C151E" stroke="none" />
+                            <path d="M12 19.4v5.2M9.4 22h5.2" stroke="#6C151E" strokeWidth="1.2" />
+                            <path d="M20 22h26" stroke="#6C151E" strokeWidth="1.6" />
+                            <path d="M11 8h22M11 36h22" stroke="rgba(245,218,191,0.38)" />
+                        </svg>
+                    </span>
+                    <p>اختار «إضافة إلى الشاشة الرئيسية»</p>
+                </li>
+            </ol>
+            <p className="wg-modal-note">ده بيفتح اللعبة على طول من غير ما تدور عليها في المتصفح.</p>
+        </>
+    );
+}
+
 export function App() {
     const useStored = (typeof useLocalState === 'function'
         ? useLocalState
@@ -1113,7 +1210,7 @@ export function App() {
 
     const [draft, setDraft] = useState('');
     const draftRef = useRef('');
-    const [modal, setModal] = useState<'help' | 'intro' | 'name' | 'stats' | 'hint' | 'settings' | 'shop' | 'board' | null>(null);
+    const [modal, setModal] = useState<'help' | 'intro' | 'name' | 'stats' | 'hint' | 'settings' | 'shop' | 'board' | 'install' | null>(null);
     const [peek, setPeek] = useState(false);
     // On a win the answer under the grid opens for a moment before the results
     // take the screen, so the word is actually seen.
@@ -1122,6 +1219,13 @@ export function App() {
     // When today's board became playable: the start of the solve time.
     const startRef = useRef(0);
     const [shopMessage, setShopMessage] = useState('');
+    // The first-win offer, once per device; after it is opened or dismissed only the line stays.
+    const [installTip, setInstallTip] = useState(false);
+    const openInstall = () => {
+        markInstallSeen();
+        setInstallTip(false);
+        setModal('install');
+    };
     const [lbTab, setLbTab] = useState<'all' | 'colleges'>('all');
     const [boardAll, setBoardAll] = useState<AllTimeRow[] | null>(null);
     const [boardToday, setBoardToday] = useState<TodayRow[] | null>(null);
@@ -1476,6 +1580,11 @@ export function App() {
             // Seconds from the board being ready to the winning guess: the tie-break
             // for today's list. A missing start time leaves the time unrecorded.
             const secs = won && startRef.current ? Math.max(1, Math.round((Date.now() - startRef.current) / 1000)) : null;
+            // First win ever on this device: offer the install once, then never again.
+            if (won && !TEST_MODE && !installSeen()) {
+                markInstallSeen();
+                setInstallTip(true);
+            }
             const nextHistory = { ...(me.history || {}), [today]: { won, guesses: attempts } };
             const boardName = (me.name || '').trim().slice(0, 14);
             // No name, no row: the result waits on the device until he picks one.
@@ -1789,6 +1898,8 @@ export function App() {
               ? 'إحصائياتك'
               : modal === 'board'
                 ? 'المتصدرين'
+                : modal === 'install'
+                ? 'ثبت اللعبة'
                 : modal === 'hint'
                   ? 'تلميح'
                   : 'إعدادات';
@@ -1953,7 +2064,9 @@ export function App() {
                                     <span className="wg-chart-count">{count || ''}</span>
                                     <span
                                         className="wg-chart-bar"
-                                        style={{ height: `${Math.round((count / Math.max(1, ...dist)) * 40) + 4}px` }}
+                                        style={{
+                                            height: `calc(${(count / Math.max(1, ...dist)).toFixed(3)} * var(--wg-bar-max, 40px) + 4px)`,
+                                        }}
                                     />
                                     <span className="wg-chart-lab">{index + 1}</span>
                                 </div>
@@ -1972,6 +2085,11 @@ export function App() {
                                 </button>
                             ) : null}
                         </div>
+                        {installTip ? (
+                            <InstallTip onOpen={openInstall} onDismiss={() => setInstallTip(false)} />
+                        ) : (
+                            <InstallLine onClick={openInstall} />
+                        )}
                         <p className="wg-end-next">
                             الكلمة الجاية مع الفجر · باقي <bdi>{clockText(secondsLeft)}</bdi>
                         </p>
@@ -2127,8 +2245,11 @@ export function App() {
                                 <p className="wg-modal-note">
                                     لوحة الشرف والعداد بيتحفظوا على السيرفر. تقدمك اليومي محفوظ على الجهاز ده.
                                 </p>
+                                <InstallLine onClick={openInstall} />
                             </>
                         ) : null}
+
+                        {modal === 'install' ? <InstallGuide /> : null}
 
                         {modal === 'board' ? (
                             <>
@@ -2227,7 +2348,6 @@ export function App() {
                                                     {row.college ? <span className="wg-lb-college">{row.college}</span> : null}
                                                 </span>
                                                 <FireScore streak={row.best_streak} scale={0.55} />
-                                                <span className="wg-lb-guess">{row.guesses}</span>
                                             </li>
                                         ))}
                                     </ol>
@@ -2243,7 +2363,6 @@ export function App() {
                                                         <b>{row.is_me ? 'إنت' : row.name}</b>
                                                         <em>{row.secs ? `${row.secs}ث` : 'من غير وقت'}</em>
                                                     </span>
-                                                    <span className="wg-lb-guess">{row.guesses}</span>
                                                 </li>
                                             ))}
                                         </ol>
@@ -2509,4 +2628,4 @@ export function App() {
             </div>
         </FileCard>
     );
-                                    }
+}
