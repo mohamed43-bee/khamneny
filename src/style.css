@@ -483,6 +483,7 @@ body { color: #F5DABF; }
 .wg-toggle { border-color: rgba(245,218,191,0.55); color: #F5DABF; }
 
 .wg-modal { background: rgba(24,4,7,0.86); }
+.wg-modal, .wg-modal-card, .wg-sheet { box-sizing: border-box; }
 .wg-modal-card { background: #0F3D3A; border-color: rgba(245,218,191,0.28); color: #F5DABF; }
 .wg-modal-title { color: #F5DABF; }
 .wg-modal-p, .wg-ex p { color: #EBD0B8; }
@@ -542,14 +543,14 @@ body { color: #F5DABF; }
 .file-card { background: #0F3D3A; --ds-page: #0F3D3A; color: #F5DABF; }
 .wg-tile { background: rgba(108,21,30,0.60); border-color: rgba(245,218,191,0.28); color: #F5DABF; }
 .wg-tile.is-empty { background: rgba(108,21,30,0.45); border-color: rgba(245,218,191,0.22); }
-.wg-tile.is-correct { background: #0F3D3A; border-color: rgba(245,218,191,0.55); color: #F5DABF; }
-.wg-tile.is-present { background: #F5DABF; border-color: #F5DABF; color: #0F3D3A; }
-.wg-tile.is-absent { background: #43090F; border-color: #43090F; color: #C9A78E; }
+.wg-tile.is-correct { background: #4C9D68; border-color: #4C9D68; color: #F6F0EA; }
+.wg-tile.is-present { background: #B98B1D; border-color: #B98B1D; color: #1A1200; }
+.wg-tile.is-absent { background: #241E1A; border-color: #241E1A; color: #B6A79C; }
 .wg-key { background: #6C151E; color: #F5DABF; }
 .wg-key:active { background: #8A1D28; }
-.wg-key.is-correct { background: #0F3D3A; color: #F5DABF; box-shadow: inset 0 0 0 1px rgba(245,218,191,0.55); }
-.wg-key.is-present { background: #F5DABF; color: #0F3D3A; box-shadow: none; }
-.wg-key.is-absent { background: #43090F; color: #B9977E; }
+.wg-key.is-correct { background: #4C9D68; color: #F6F0EA; box-shadow: none; }
+.wg-key.is-present { background: #B98B1D; color: #1A1200; box-shadow: none; }
+.wg-key.is-absent { background: #241E1A; color: #B6A79C; }
 .wg-key.is-action { background: #8A1D28; color: #F5DABF; }
 .wg-key.is-action.is-wide { background: #F5DABF; color: #0F3D3A; }
 .wg-coins-btn { background: rgba(108,21,30,0.80); border-color: rgba(245,218,191,0.45); }
