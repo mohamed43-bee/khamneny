@@ -67,6 +67,9 @@ type Profile = {
     college: string;
     pid: string;
     history: Record<string, DayRecord>;
+    // A round that ended before the player picked a name waits here, off the
+    // board, and goes up the moment the name is written.
+    pending?: { day: string; streak: number; guesses: number };
 };
 
 const EMPTY_PROGRESS: Progress = { date: '', guesses: [], status: 'playing', hinted: false };
@@ -211,7 +214,17 @@ const FLAME_CORE: Record<string, string> = {
         'M11 14C13.2 19.6 15.6 22.4 15.6 27.4 15.6 32.4 13.6 35.6 11 35.6 8.4 35.6 6.4 32.4 6.4 27.4 6.4 22.4 8.8 19.6 11 14Z',
 };
 
-function FireScore({ streak, showTitle = false, scale = 1 }: { streak: number; showTitle?: boolean; scale?: number }) {
+function FireScore({
+    streak,
+    showTitle = false,
+    scale = 1,
+    numPx,
+}: {
+    streak: number;
+    showTitle?: boolean;
+    scale?: number;
+    numPx?: number;
+}) {
     const n = Math.max(0, streak);
     const step = flameStep(n);
     const color = n === 0 ? 'rgba(245,218,191,0.38)' : fireColor(n);
@@ -237,7 +250,7 @@ function FireScore({ streak, showTitle = false, scale = 1 }: { streak: number; s
                 <path d={FLAME_PATH[step.shape]} fill="currentColor" />
                 <path d={FLAME_CORE[step.shape]} fill="#6C151E" opacity={n >= 10 ? 0.22 : 0.34} />
             </svg>
-            <b style={{ fontSize: `${Math.max(10, Math.round(height * 0.6))}px` }}>{n}</b>
+            <b style={{ fontSize: `${numPx ?? Math.max(10, Math.round(height * 0.6))}px` }}>{n}</b>
             {showTitle && title ? <em style={{ fontSize: `${Math.max(9, Math.round(height * 0.26))}px` }}>{title}</em> : null}
         </span>
     );
@@ -282,14 +295,17 @@ function scoresUrl(day: string): string {
     return `${SCORES_API.url}/rest/v1/scores?select=${cols.join(',')}&day=eq.${day}&order=created_at.desc&limit=500`;
 }
 
+// A player who never picked a name has no place on the board: no row, no rank.
+function hasName(name: string | null | undefined): boolean {
+    const clean = (name || '').trim();
+    return clean.length > 0 && clean !== 'لاعب';
+}
+
 // The hall of fame lists players who set a name. A row that never got one
 // (the default «لاعب») stays off the board entirely, with no rank.
 function newestPerPlayer(rows: ScoreRow[]): ScoreRow[] {
     const seen = new Set<string>();
-    const named = rows.filter((row) => {
-        const name = (row.name || '').trim();
-        return name.length > 0 && name !== 'لاعب';
-    });
+    const named = rows.filter((row) => hasName(row.name));
     const newest = named.filter((row) => {
         if (seen.has(row.id)) return false;
         seen.add(row.id);
@@ -1014,6 +1030,18 @@ export function App() {
     const [adminCode, setAdminCode] = useState('');
     const [adminMsg, setAdminMsg] = useState('');
     const [adminWord, setAdminWord] = useState('');
+    // The play count is his own number: it shows only once the admin code is in,
+    // and stays unlocked on this device afterwards.
+    const [adminUnlocked, setAdminUnlocked] = useState(() => {
+        try {
+            return localStorage.getItem('kelma.admin.v1') === '1';
+        } catch {
+            return false;
+        }
+    });
+    const [adminAsk, setAdminAsk] = useState(false);
+    const [adminTry, setAdminTry] = useState('');
+    const [adminState, setAdminState] = useState<'idle' | 'busy' | 'bad'>('idle');
     const [wordOverride, setWordOverride] = useState('');
     // Second and last name ask: once, on the end screen of the first finished round.
     const [endNameAsk, setEndNameAsk] = useState(false);
@@ -1143,9 +1171,32 @@ export function App() {
         };
     }, [today]);
 
+    // The code is checked in the database, never in this page. Setting today's
+    // word to the word already in play changes nothing, so a right code proves
+    // itself with no side effect; a wrong one comes back as «wrong code».
+    const unlockAdmin = useCallback(async () => {
+        const code = adminTry.trim();
+        if (!code || !wordLoaded) return;
+        setAdminState('busy');
+        const out = await adminSetWord(code, today, answerDisplay);
+        if (out.ok) {
+            setAdminUnlocked(true);
+            setAdminAsk(false);
+            setAdminState('idle');
+            setAdminTry('');
+            try {
+                localStorage.setItem('kelma.admin.v1', '1');
+            } catch {
+                /* storage blocked */
+            }
+        } else {
+            setAdminState('bad');
+        }
+    }, [adminTry, answerDisplay, today, wordLoaded]);
+
     // The daily counter is read only when someone is allowed to see it.
     useEffect(() => {
-        if (!PUBLIC_STATS && !adminOpen) return;
+        if (!PUBLIC_STATS && !adminOpen && !adminUnlocked) return;
         let alive = true;
         loadDayCounter(today)
             .then((row) => {
@@ -1155,7 +1206,7 @@ export function App() {
         return () => {
             alive = false;
         };
-    }, [today, adminOpen]);
+    }, [today, adminOpen, adminUnlocked]);
 
     useEffect(() => {
         if (modal !== 'board') return;
@@ -1206,6 +1257,31 @@ export function App() {
         setToast({ id: Date.now(), text, tone });
     }, []);
 
+    // A result that waited for a name goes up as soon as the name does, so the
+    // board never holds a row without one.
+    const flushPending = useCallback(
+        (name: string) => {
+            const pending = me.pending;
+            const clean = name.trim().slice(0, 14);
+            if (TEST_MODE || !me.pid || !pending || !clean || pending.day !== today) return;
+            pushScore({
+                id: me.pid,
+                name: clean,
+                streak: pending.streak,
+                guesses: pending.guesses,
+                day: pending.day,
+                level: levelOfXp(xpOf(me.history || {})),
+            })
+                .then((result) => {
+                    if (result === 'failed') {
+                        say('النتيجة محفوظة على الجهاز، بس مش قادر أوصلها للسيرفر دلوقتي.', 'bad');
+                    }
+                })
+                .catch(() => undefined);
+        },
+        [me, say, today],
+    );
+
     const letterMarks = useMemo(() => {
         const best: Record<string, Mark> = {};
         const rank: Record<Mark, number> = { absent: 0, present: 1, correct: 2 };
@@ -1232,6 +1308,9 @@ export function App() {
             const coins = me.coins + (me.double ? reward * 2 : reward);
             const pid = me.pid || makeId();
             const nextHistory = { ...(me.history || {}), [today]: { won, guesses: attempts } };
+            const boardName = (me.name || '').trim().slice(0, 14);
+            // No name, no row: the result waits on the device until he picks one.
+            const pendingRow = won && !boardName ? { day: today, streak: nextStreak, guesses: attempts } : undefined;
             writeProfile({
                 ...me,
                 pid,
@@ -1245,12 +1324,13 @@ export function App() {
                 freezes: me.freezes - spentFreezes,
                 double: false,
                 history: nextHistory,
+                pending: pendingRow,
             });
             if (!TEST_MODE) postEntry(today, pid, won).catch(() => undefined);
-            if (won && !TEST_MODE) {
+            if (won && !TEST_MODE && boardName) {
                 pushScore({
                     id: pid,
-                    name: (me.name || 'لاعب').slice(0, 14),
+                    name: boardName,
                     streak: nextStreak,
                     guesses: attempts,
                     day: today,
@@ -1280,9 +1360,11 @@ export function App() {
     const saveName = useCallback(() => {
         const name = nameDraft.trim().slice(0, 14);
         if (!name) return;
-        writeProfile({ ...me, name });
+        const next = { ...me, name, pending: undefined };
+        writeProfile(next);
         if (!TEST_MODE && me.pid && name !== me.name) pushName(me.pid, name).catch(() => undefined);
-    }, [nameDraft, me, writeProfile]);
+        flushPending(name);
+    }, [nameDraft, me, writeProfile, flushPending]);
 
     // The one-time name ask, before the first round. Skipping still counts as asked.
     const closeName = useCallback(
@@ -1290,11 +1372,13 @@ export function App() {
             const name = nameDraft.trim().slice(0, 14);
             if (!skip && name) {
                 const college = collegeDraft.trim();
-                writeProfile({ ...me, name, college });
+                const next = { ...me, name, college, pending: undefined };
+                writeProfile(next);
                 if (!TEST_MODE && me.pid) {
                     if (name !== me.name) pushName(me.pid, name).catch(() => undefined);
                     if (college !== me.college) pushCollege(me.pid, college).catch(() => undefined);
                 }
+                flushPending(name);
             }
             setModal(null);
             try {
@@ -1306,7 +1390,7 @@ export function App() {
                 /* storage blocked */
             }
         },
-        [nameDraft, collegeDraft, me, writeProfile],
+        [nameDraft, collegeDraft, me, writeProfile, flushPending],
     );
 
     const submit = useCallback(() => {
@@ -1496,6 +1580,7 @@ export function App() {
         lbAllRows.forEach((row) => {
             if (seen.has(row.id)) return;
             seen.add(row.id);
+            if (!hasName(row.name)) return;
             const college = (row.college || '').trim();
             if (!college) return;
             const entry = map.get(college) || { college, players: 0, points: 0 };
@@ -1504,6 +1589,16 @@ export function App() {
             map.set(college, entry);
         });
         return [...map.values()].sort((a, b) => b.points - a.points || b.players - a.players);
+    }, [lbAllRows]);
+
+    // How many of today's rows carry a name: the other half of his own number.
+    const namedCount = useMemo(() => {
+        if (!lbAllRows) return null;
+        const ids = new Set<string>();
+        lbAllRows.forEach((row) => {
+            if (hasName(row.name)) ids.add(row.id);
+        });
+        return ids.size;
     }, [lbAllRows]);
 
     const badges = [
@@ -1608,8 +1703,10 @@ export function App() {
                     </button>
                 </div>
 
-                <p className="wg-quiet">
-                    <FireScore streak={activeStreak} /> ·{' '}
+                <div className="wg-hud">
+                    <span className="wg-hud-fire" aria-label={`سلسلة ${activeStreak}`}>
+                        <FireScore streak={activeStreak} scale={0.9} numPx={17} />
+                    </span>
                     <button
                         type="button"
                         className="wg-coins-btn"
@@ -1617,10 +1714,25 @@ export function App() {
                             setShopMessage('');
                             setModal('shop');
                         }}
+                        aria-label={`${me.coins} كوين`}
                     >
-                        <bdi>{me.coins}</bdi> كوين
+                        <svg
+                            className="wg-coin-glyph"
+                            width="18"
+                            height="18"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                            aria-hidden="true"
+                        >
+                            <circle cx="12" cy="12" r="8.4" />
+                            <circle cx="12" cy="12" r="4.1" />
+                        </svg>
+                        <bdi>{me.coins}</bdi>
                     </button>
-                </p>
+                </div>
 
                 {showEnd ? (
                     <div className={`wg-end is-${state.status}`}>
@@ -1878,7 +1990,7 @@ export function App() {
                                     <span className="wg-lb-who">
                                         <b>
                                             <LevelBadge level={myLevel} />
-                                            {me.name || 'لاعب'}
+                                            {hasName(me.name) ? me.name : 'من غير اسم'}
                                         </b>
                                         <em style={{ color: fireColor(myBoardStreak) }}>{fireTitle(myBoardStreak)}</em>
                                     </span>
@@ -1915,10 +2027,12 @@ export function App() {
                                         onChange={(event) => setNameDraft(event.target.value)}
                                         onBlur={() => {
                                             const name = nameDraft.trim().slice(0, 14);
-                                            writeProfile({ ...me, name });
+                                            const next = { ...me, name, pending: name ? undefined : me.pending };
+                                            writeProfile(next);
                                             if (!TEST_MODE && me.pid && name && name !== me.name) {
                                                 pushName(me.pid, name).catch(() => undefined);
                                             }
+                                            if (name) flushPending(name);
                                         }}
                                     />
                                 </label>
@@ -1978,6 +2092,40 @@ export function App() {
                                         ? 'النقط: كل فوز بيدي ٧ ناقص عدد المحاولات.'
                                         : 'الترتيب بأطول سلسلة، ولو اتساوت أقل محاولات. النتايج بتتسجل على السيرفر.'}
                                 </p>
+                                {adminUnlocked ? (
+                                    <p className="wg-lb-count">
+                                        النهاردة: {counter ? counter.entered : '…'} لعبوا ·{' '}
+                                        {namedCount === null ? '…' : namedCount} أسماء على اللوحة
+                                    </p>
+                                ) : adminAsk ? (
+                                    <>
+                                        <div className="wg-lb-code">
+                                            <input
+                                                type="password"
+                                                inputMode="numeric"
+                                                value={adminTry}
+                                                onChange={(event) => {
+                                                    setAdminTry(event.target.value);
+                                                    setAdminState('idle');
+                                                }}
+                                                placeholder="كود الأدمن"
+                                                aria-label="كود الأدمن"
+                                            />
+                                            <button
+                                                type="button"
+                                                onClick={unlockAdmin}
+                                                disabled={!adminTry.trim() || adminState === 'busy' || !wordLoaded}
+                                            >
+                                                {adminState === 'busy' ? '…' : 'تحقق'}
+                                            </button>
+                                        </div>
+                                        {adminState === 'bad' ? <p className="wg-lb-count is-bad">الكود غلط</p> : null}
+                                    </>
+                                ) : (
+                                    <button type="button" className="wg-lb-count is-btn" onClick={() => setAdminAsk(true)}>
+                                        عدد اللاعبين
+                                    </button>
+                                )}
                             </>
                         ) : null}
 
@@ -2154,7 +2302,11 @@ export function App() {
                         </label>
                         <p className="wg-modal-note">
                             النهاردة ({today}):{' '}
-                            {counter ? `${counter.entered} دخلوا · ${counter.solved} حلّوها` : 'الأرقام مش متاحة'}
+                            {!adminUnlocked
+                                ? 'ادخل الكود الأول'
+                                : counter
+                                  ? `${counter.entered} دخلوا · ${counter.solved} حلّوها`
+                                  : 'الأرقام مش متاحة'}
                         </p>
                         <label className="wg-lb-name">
                             <span>كلمة اليوم</span>
@@ -2172,7 +2324,15 @@ export function App() {
                                 setAdminMsg('بجرّب…');
                                 const out = await adminSetWord(adminCode, today, adminWord.trim());
                                 setAdminMsg(out.message);
-                                if (out.ok) setWordOverride(adminWord.trim());
+                                if (out.ok) {
+                                    setWordOverride(adminWord.trim());
+                                    setAdminUnlocked(true);
+                                    try {
+                                        localStorage.setItem('kelma.admin.v1', '1');
+                                    } catch {
+                                        /* storage blocked */
+                                    }
+                                }
                             }}
                         >
                             احفظ كلمة اليوم
@@ -2187,4 +2347,4 @@ export function App() {
             </div>
         </FileCard>
     );
-}
+            }
