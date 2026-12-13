@@ -1849,7 +1849,7 @@ export function App() {
                     </div>
                 ) : (
                     <>
-                        <p className="wg-grid-head">خمّن الكلمة الصح</p>
+                        <p className="wg-grid-head">خمّن كلمة النهاردة</p>
                         {me.played === 0 && guesses.length === 0 ? (
                             <p className="wg-first-hint">اكتب أي كلمة من ٥ حروف واضغط تحقق</p>
                         ) : null}
@@ -2365,4 +2365,4 @@ export function App() {
             </div>
         </FileCard>
     );
-}
+                            }
