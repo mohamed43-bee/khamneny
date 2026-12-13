@@ -55,6 +55,8 @@ type Profile = {
     freezes: number;
     title: string;
     double: boolean;
+    // 1 once the starting balance moved from 120 to 40; keeps the change one-off.
+    eco?: number;
     name: string;
     pid: string;
     history: Record<string, DayRecord>;
@@ -68,7 +70,7 @@ const START_PROFILE: Profile = {
     pid: '',
     history: {},
     golden: 0,
-    coins: 120,
+    coins: 40,
     solved: 0,
     played: 0,
     lastWin: '',
@@ -76,6 +78,7 @@ const START_PROFILE: Profile = {
     freezes: 0,
     title: 'مبتدئ',
     double: false,
+    eco: 1,
 };
 
 // ---------- level: XP earned from his own play, never bought ----------
@@ -283,10 +286,10 @@ function newestPerPlayer(rows: ScoreRow[]): ScoreRow[] {
 async function fetchScores(day: string): Promise<ScoreRow[]> {
     if (!SCORES_API.url || !SCORES_API.key) return [];
     const headers = { apikey: SCORES_API.key, Authorization: `Bearer ${SCORES_API.key}` };
-    let res = await fetch(scoresUrl(day, scoresHaveLevel), { headers });
+    let res = await fetchWithTimeout(scoresUrl(day, scoresHaveLevel), { headers }, 6000);
     if (!res.ok && scoresHaveLevel) {
         scoresHaveLevel = false;
-        res = await fetch(scoresUrl(day, false), { headers });
+        res = await fetchWithTimeout(scoresUrl(day, false), { headers }, 6000);
     }
     if (!res.ok) throw new Error(`read ${res.status}`);
     return newestPerPlayer((await res.json()) as ScoreRow[]);
@@ -296,7 +299,7 @@ async function fetchScores(day: string): Promise<ScoreRow[]> {
 async function pushName(device: string, name: string): Promise<void> {
     if (!SCORES_API.url || !SCORES_API.key) return;
     try {
-        await fetch(`${SCORES_API.url}/rest/v1/rpc/set_player_name`, {
+        await fetchWithTimeout(`${SCORES_API.url}/rest/v1/rpc/set_player_name`, {
             method: 'POST',
             headers: {
                 apikey: SCORES_API.key,
@@ -315,9 +318,20 @@ const PUBLIC_STATS = false;
 
 type DayCounter = { entered: number; solved: number };
 
+// A slow or silent server must never lock the game: every call gives up after a few seconds.
+async function fetchWithTimeout(url: string, init: RequestInit = {}, ms = 4000): Promise<Response> {
+    const controller = new AbortController();
+    const id = setTimeout(() => controller.abort(), ms);
+    try {
+        return await fetch(url, { ...init, signal: controller.signal });
+    } finally {
+        clearTimeout(id);
+    }
+}
+
 async function loadDayCounter(day: string): Promise<DayCounter | null> {
     if (!SCORES_API.url || !SCORES_API.key) return null;
-    const res = await fetch(`${SCORES_API.url}/rest/v1/days?day=eq.${day}&select=entered,solved`, {
+    const res = await fetchWithTimeout(`${SCORES_API.url}/rest/v1/days?day=eq.${day}&select=entered,solved`, {
         headers: { apikey: SCORES_API.key, Authorization: `Bearer ${SCORES_API.key}` },
     });
     if (!res.ok) return null;
@@ -327,7 +341,7 @@ async function loadDayCounter(day: string): Promise<DayCounter | null> {
 
 async function loadDayOverride(day: string): Promise<string> {
     if (!SCORES_API.url || !SCORES_API.key) return '';
-    const res = await fetch(`${SCORES_API.url}/rest/v1/words?day=eq.${day}&select=word`, {
+    const res = await fetchWithTimeout(`${SCORES_API.url}/rest/v1/words?day=eq.${day}&select=word`, {
         headers: { apikey: SCORES_API.key, Authorization: `Bearer ${SCORES_API.key}` },
     });
     if (!res.ok) return '';
@@ -341,7 +355,7 @@ async function postEntry(day: string, device: string, won: boolean): Promise<voi
     const headers = { apikey: SCORES_API.key, Authorization: `Bearer ${SCORES_API.key}`, 'Content-Type': 'application/json' };
     const body = JSON.stringify({ p_day: day, p_device: device, p_won: won });
     // Only the checked function is called: it validates the day inside the database.
-    await fetch(`${SCORES_API.url}/rest/v1/rpc/enter_day_checked`, { method: 'POST', headers, body });
+    await fetchWithTimeout(`${SCORES_API.url}/rest/v1/rpc/enter_day_checked`, { method: 'POST', headers, body }).catch(() => undefined);
 }
 
 // The admin code is checked inside the database function, never in this page.
@@ -376,7 +390,7 @@ type SaveResult = 'saved' | 'rejected' | 'failed';
 async function pushScore(row: ScoreRow): Promise<SaveResult> {
     if (!SCORES_API.url || !SCORES_API.key) return 'failed';
     try {
-        const rpc = await fetch(`${SCORES_API.url}/rest/v1/rpc/submit_score`, {
+        const rpc = await fetchWithTimeout(`${SCORES_API.url}/rest/v1/rpc/submit_score`, {
             method: 'POST',
             headers: {
                 apikey: SCORES_API.key,
@@ -873,6 +887,14 @@ export function App() {
     const playing = state.status === 'playing';
     const guesses = state.guesses ?? [];
 
+    // One-off balance change: the starting wallet is 40 now, so every saved
+    // profile above that drops to 40 exactly once (eco marks it as done).
+    useEffect(() => {
+        const saved = savedProfile && typeof savedProfile === 'object' ? (savedProfile as Profile) : null;
+        if (!saved || saved.eco) return;
+        writeProfile({ ...me, coins: me.coins > 40 ? 40 : me.coins, eco: 1 });
+    }, [savedProfile, me, writeProfile]);
+
     // First visit on a device: show «إزاي تلعب» once, then remember it.
     useEffect(() => {
         try {
@@ -1178,10 +1200,12 @@ export function App() {
         .join('\n');
 
     const shareText = [
-        `كلمة اليوم · ${today.slice(8, 10)}/${today.slice(5, 7)}`,
+        'كلمة اليوم — لعبة الكلمة العربية',
+        `${today.slice(8, 10)}/${today.slice(5, 7)}`,
         shareRows,
         state.status === 'won' ? `${guesses.length}/${MAX_GUESSES} · ${me.streak} يوم ورا بعض` : `خسرت · ${MAX_GUESSES}/${MAX_GUESSES}`,
         me.golden > 0 ? `⭐ ${me.golden} من أول محاولة` : '',
+        'تقدر تحلها؟',
         SHARE_LINK,
     ]
         .filter(Boolean)
@@ -1311,21 +1335,43 @@ export function App() {
                 </p>
 
                 {showEnd ? (
-                    <div className="wg-end">
-                        <h2 className="wg-end-title">{state.status === 'won' ? 'كسبت' : 'انتهت'}</h2>
+                    <div className={`wg-end is-${state.status}`}>
+                        <h2 className="wg-end-title">
+                            <span className="wg-end-mark" aria-hidden="true">
+                                {state.status === 'won' ? (
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="M4 12.5 9.5 18 20 6.5" />
+                                    </svg>
+                                ) : (
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="M6 6l12 12M18 6 6 18" />
+                                    </svg>
+                                )}
+                            </span>
+                            {state.status === 'won' ? 'كسبت' : 'انتهت'}
+                        </h2>
                         <p className="wg-end-answer">
                             الإجابة: <b>{answerDisplay}</b>
                         </p>
-                        <div className="wg-res">
-                            <div className="wg-res-fire">
-                                <FireScore streak={activeStreak} showTitle />
-                                <span>سلسلة حالية</span>
+                        <div className="wg-end-nums">
+                            <div>
+                                <b className="wg-end-lvl"><LevelBadge level={myLevel} /></b>
+                                <em>المستوى</em>
+                            </div>
+                            <div>
+                                <b>{guesses.length}</b>
+                                <em>محاولات</em>
+                            </div>
+                            <div>
+                                <b>{activeStreak}</b>
+                                <em>سلسلة</em>
                             </div>
                             <div>
                                 <b>{me.best || 0}</b>
-                                <span>أطول سلسلة</span>
+                                <em>أطول سلسلة</em>
                             </div>
                         </div>
+                        <p className="wg-end-cap">توزيع محاولاتك</p>
                         <div className="wg-chart" aria-label="توزيع المحاولات">
                             {dist.map((count, index) => (
                                 <div className="wg-chart-col" key={index}>
@@ -1338,13 +1384,17 @@ export function App() {
                                 </div>
                             ))}
                         </div>
-                        <CopyButton text={shareText} label="انسخ النتيجة" />
-                        {TEST_MODE ? (
-                            <button type="button" onClick={newRound}>جولة جديدة</button>
-                        ) : null}
-                        <button type="button" className="wg-link" onClick={() => setPeek(true)}>
-                            شوف اللوحة
-                        </button>
+                        <div className="wg-end-actions">
+                            <CopyButton text={shareText} label="شارك نتيجتك" />
+                            <button type="button" className="wg-end-secondary" onClick={() => setPeek(true)}>
+                                شوف ترتيبك
+                            </button>
+                            {TEST_MODE ? (
+                                <button type="button" className="wg-end-secondary" onClick={newRound}>
+                                    جولة جديدة
+                                </button>
+                            ) : null}
+                        </div>
                         <p className="wg-end-next">
                             الكلمة الجاية مع الفجر · باقي <bdi>{clockText(secondsLeft)}</bdi>
                         </p>
@@ -1721,4 +1771,4 @@ export function App() {
             </div>
         </FileCard>
     );
-  }
+            }
