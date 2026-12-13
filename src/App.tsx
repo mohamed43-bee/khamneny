@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CopyButton, FileCard, useLocalState } from '@instinct/files';
 import { ANSWERS, DISPLAY, acceptedReady, isAccepted } from './words';
 
+
 const TZ = 'Africa/Cairo';
 const MAX_GUESSES = 6;
 const WORD_LENGTH = 5;
@@ -58,6 +59,7 @@ type Profile = {
     // 1 once the starting balance moved from 120 to 40; keeps the change one-off.
     eco?: number;
     name: string;
+    college: string;
     pid: string;
     history: Record<string, DayRecord>;
 };
@@ -67,6 +69,7 @@ const START_PROFILE: Profile = {
     streak: 0,
     best: 0,
     name: '',
+    college: '',
     pid: '',
     history: {},
     golden: 0,
@@ -250,11 +253,11 @@ const SCORES_API = {
     key: 'sb_publishable_13oZX2Ryh9z_0-t4aoU1vQ_5y7yt9QH',
 };
 
-type ScoreRow = { id: string; name: string; streak: number; guesses: number; day: string; level?: number };
+type ScoreRow = { id: string; name: string; streak: number; guesses: number; day: string; level?: number; college?: string | null };
 
-// The level column is added by one SQL line on his side; until it exists the board
-// and the saves fall back to rows without it instead of failing.
-let scoresHaveLevel = true;
+// The level and college columns are added by SQL on his side; until they exist
+// the board falls back to rows without them instead of failing.
+const scoreCols = { level: true, college: true };
 
 function makeId(): string {
     try {
@@ -266,10 +269,12 @@ function makeId(): string {
     return `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-function scoresUrl(day: string, withLevel: boolean): string {
-    const cols = `id,name,streak,guesses,day${withLevel ? ',level' : ''}`;
+function scoresUrl(day: string): string {
+    const cols = ['id', 'name', 'streak', 'guesses', 'day'];
+    if (scoreCols.level) cols.push('level');
+    if (scoreCols.college) cols.push('college');
     // Only today's rows: the board ranks everyone on the same day's word.
-    return `${SCORES_API.url}/rest/v1/scores?select=${cols}&day=eq.${day}&order=created_at.desc&limit=500`;
+    return `${SCORES_API.url}/rest/v1/scores?select=${cols.join(',')}&day=eq.${day}&order=created_at.desc&limit=500`;
 }
 
 function newestPerPlayer(rows: ScoreRow[]): ScoreRow[] {
@@ -283,16 +288,22 @@ function newestPerPlayer(rows: ScoreRow[]): ScoreRow[] {
     return newest.slice(0, 20);
 }
 
-async function fetchScores(day: string): Promise<ScoreRow[]> {
+// Every row of the day, before the board trims itself to the top twenty.
+async function fetchScoreRows(day: string): Promise<ScoreRow[]> {
     if (!SCORES_API.url || !SCORES_API.key) return [];
     const headers = { apikey: SCORES_API.key, Authorization: `Bearer ${SCORES_API.key}` };
-    let res = await fetchWithTimeout(scoresUrl(day, scoresHaveLevel), { headers }, 6000);
-    if (!res.ok && scoresHaveLevel) {
-        scoresHaveLevel = false;
-        res = await fetchWithTimeout(scoresUrl(day, false), { headers }, 6000);
+    let res = await fetchWithTimeout(scoresUrl(day), { headers }, 6000);
+    while (!res.ok && (scoreCols.level || scoreCols.college)) {
+        if (scoreCols.college) scoreCols.college = false;
+        else scoreCols.level = false;
+        res = await fetchWithTimeout(scoresUrl(day), { headers }, 6000);
     }
     if (!res.ok) throw new Error(`read ${res.status}`);
-    return newestPerPlayer((await res.json()) as ScoreRow[]);
+    return (await res.json()) as ScoreRow[];
+}
+
+async function fetchScores(day: string): Promise<ScoreRow[]> {
+    return newestPerPlayer(await fetchScoreRows(day));
 }
 
 // The name reaches the board as soon as it changes, not only with the next score.
@@ -310,6 +321,24 @@ async function pushName(device: string, name: string): Promise<void> {
         });
     } catch {
         /* the name still saves on the device */
+    }
+}
+
+// The college rides on the same row as the name, so the board can show it.
+async function pushCollege(device: string, college: string): Promise<void> {
+    if (!SCORES_API.url || !SCORES_API.key) return;
+    try {
+        await fetchWithTimeout(`${SCORES_API.url}/rest/v1/rpc/set_player_college`, {
+            method: 'POST',
+            headers: {
+                apikey: SCORES_API.key,
+                Authorization: `Bearer ${SCORES_API.key}`,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ p_id: device, p_college: college }),
+        });
+    } catch {
+        /* the college still saves on the device */
     }
 }
 
@@ -809,6 +838,101 @@ function MonthCalendar({
 
 // ---------- the page ----------
 
+const COLLEGES: string[] = [
+    'طب',
+    'طب بيطري',
+    'طب أسنان',
+    'صيدلة',
+    'تمريض',
+    'علاج طبيعي',
+    'هندسة',
+    'حاسبات',
+    'ذكاء اصطناعي',
+    'علوم',
+    'رياضة',
+    'تجارة',
+    'حقوق',
+    'أداب',
+    'تربية',
+    'تربية رياضية',
+    'زراعة',
+    'دار علوم',
+    'لسن',
+    'إعلام',
+    'آثار',
+    'سياحة وفنادق',
+    'خدمة اجتماعية',
+    'تربية نوعية',
+    'تربية طفولة',
+    'تربية فنية',
+    'اقتصاد وعلوم سياسية',
+    'ألسن',
+    'إرشاد زراعي',
+    'علوم صحية',
+    'تكنولوجيا حيوية',
+    'فنون تطبيقية',
+    'فنون جميلة',
+    'تخطيط عمراني',
+    'معهد فني',
+    'معهد حاسب',
+    'معهد تمريض',
+    'أكاديمية بحرية',
+    'كلية طيران',
+    'علوم إدارية',
+    'نظم معلومات',
+    'ميكاترونيكس',
+    'إلكترونيات',
+    'طاقة',
+    'بترول',
+    'ثروة سمكية',
+    'طب بيطري جامعة خاصة',
+    'إعلام رقمي',
+    'لغات وترجمة',
+];
+
+function CollegePicker({ value, onPick }: { value: string; onPick: (next: string) => void }) {
+    const [query, setQuery] = useState('');
+    const needle = query.trim();
+    const list = needle ? COLLEGES.filter((college) => college.includes(needle)) : COLLEGES;
+    return (
+        <div className="wg-college">
+            <div className="wg-college-top">
+                <span>كليتك (اختياري)</span>
+                {value ? (
+                    <button type="button" className="wg-college-chip" onClick={() => onPick('')}>
+                        {value}
+                        <i aria-hidden="true">✕</i>
+                    </button>
+                ) : null}
+            </div>
+            <input
+                value={query}
+                placeholder="دوّر على كليتك"
+                aria-label="دوّر على كليتك"
+                onChange={(event) => setQuery(event.target.value)}
+            />
+            {list.length === 0 ? (
+                <p className="wg-modal-note">مفيش كلية بالاسم ده.</p>
+            ) : (
+                <div className="wg-college-list" role="listbox" aria-label="الكليات">
+                    {list.map((college) => (
+                        <button
+                            type="button"
+                            key={college}
+                            role="option"
+                            aria-selected={college === value}
+                            className={college === value ? 'is-on' : ''}
+                            onClick={() => onPick(college)}
+                        >
+                            {college}
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
 export function App() {
     const useStored = (typeof useLocalState === 'function'
         ? useLocalState
@@ -836,7 +960,9 @@ export function App() {
     const [modal, setModal] = useState<'help' | 'name' | 'stats' | 'hint' | 'settings' | 'shop' | 'board' | null>(null);
     const [peek, setPeek] = useState(false);
     const [shopMessage, setShopMessage] = useState('');
-    const [lbTab, setLbTab] = useState<'all' | 'me'>('me');
+    const [lbTab, setLbTab] = useState<'all' | 'me' | 'colleges'>('me');
+    const [lbAllRows, setLbAllRows] = useState<ScoreRow[] | null>(null);
+    const [collegeDraft, setCollegeDraft] = useState('');
     const [lbRows, setLbRows] = useState<ScoreRow[] | null>(null);
     const [lbError, setLbError] = useState('');
     const [calOffset, setCalOffset] = useState(0);
@@ -990,12 +1116,14 @@ export function App() {
     }, [today, adminOpen]);
 
     useEffect(() => {
-        if (modal !== 'board' || lbTab !== 'all') return;
+        if (modal !== 'board' || lbTab === 'me') return;
         let alive = true;
         setLbError('');
-        fetchScores(today)
-            .then((rows) => {
-                if (alive) setLbRows(rows);
+        Promise.all([fetchScores(today), fetchScoreRows(today)])
+            .then(([top, all]) => {
+                if (!alive) return;
+                setLbRows(top);
+                setLbAllRows(all);
             })
             .catch((error: Error) => {
                 if (alive) setLbError(error.message || 'مش قادر أجيب النتايج');
@@ -1004,6 +1132,25 @@ export function App() {
             alive = false;
         };
     }, [modal, lbTab, today]);
+
+    // The share text names the leader, so the board is read once the round is done.
+    useEffect(() => {
+        if (state.status === 'playing' || !SCORES_API.url) return;
+        let alive = true;
+        fetchScores(today)
+            .then((rows) => {
+                if (alive) setLbRows((current) => current ?? rows);
+            })
+            .catch(() => undefined);
+        return () => {
+            alive = false;
+        };
+    }, [state.status, today]);
+
+    // The college picker starts from whatever the player already saved.
+    useEffect(() => {
+        if (modal === 'name' || modal === 'settings') setCollegeDraft(me.college || '');
+    }, [modal]);
 
     useEffect(() => {
         if (!toast) return;
@@ -1097,8 +1244,12 @@ export function App() {
         (skip: boolean) => {
             const name = nameDraft.trim().slice(0, 14);
             if (!skip && name) {
-                writeProfile({ ...me, name });
-                if (!TEST_MODE && me.pid && name !== me.name) pushName(me.pid, name).catch(() => undefined);
+                const college = collegeDraft.trim();
+                writeProfile({ ...me, name, college });
+                if (!TEST_MODE && me.pid) {
+                    if (name !== me.name) pushName(me.pid, name).catch(() => undefined);
+                    if (college !== me.college) pushCollege(me.pid, college).catch(() => undefined);
+                }
             }
             setModal(null);
             try {
@@ -1110,7 +1261,7 @@ export function App() {
                 /* storage blocked */
             }
         },
-        [nameDraft, me, writeProfile],
+        [nameDraft, collegeDraft, me, writeProfile],
     );
 
     const submit = useCallback(() => {
@@ -1239,6 +1390,14 @@ export function App() {
         else say(confirmed);
     };
 
+    // The share text names today's leader, with their college when they picked one.
+    const leaderRow = lbRows && lbRows.length ? lbRows[0] : null;
+    const leaderLine = leaderRow
+        ? leaderRow.college
+            ? `المتصدر: ${leaderRow.name} من ${leaderRow.college}`
+            : `المتصدر: ${leaderRow.name}`
+        : '';
+
     // Every row starts with a right-to-left mark, so the squares keep the guess
     // order when the text lands in a chat or a message box.
     const shareRows = guesses
@@ -1255,6 +1414,7 @@ export function App() {
         `${today.slice(8, 10)}/${today.slice(5, 7)}`,
         shareRows,
         state.status === 'won' ? `${guesses.length}/${MAX_GUESSES} · ${me.streak} يوم ورا بعض` : `خسرت · ${MAX_GUESSES}/${MAX_GUESSES}`,
+        leaderLine,
         me.golden > 0 ? `⭐ ${me.golden} من أول محاولة` : '',
         'تقدر تحلها؟',
         SHARE_LINK,
@@ -1281,6 +1441,25 @@ export function App() {
     const myBoardStreak = lbTab === 'all' && myRowIndex >= 0 && lbRows ? lbRows[myRowIndex].streak : me.best || 0;
     const myRank = lbTab === 'me' ? 1 : myRowIndex >= 0 ? myRowIndex + 1 : null;
     const myLevel = useMemo(() => levelOfXp(xpOf(me.history)), [me.history]);
+
+    // College ranking, worked out from today's rows on the device: a win is worth
+    // 7 minus the guesses it took, so a first-try win carries the most points.
+    const collegeRows = useMemo(() => {
+        if (!lbAllRows) return null;
+        const seen = new Set<string>();
+        const map = new Map<string, { college: string; players: number; points: number }>();
+        lbAllRows.forEach((row) => {
+            if (seen.has(row.id)) return;
+            seen.add(row.id);
+            const college = (row.college || '').trim();
+            if (!college) return;
+            const entry = map.get(college) || { college, players: 0, points: 0 };
+            entry.players += 1;
+            entry.points += Math.max(1, 7 - Math.min(row.guesses, 6));
+            map.set(college, entry);
+        });
+        return [...map.values()].sort((a, b) => b.points - a.points || b.players - a.players);
+    }, [lbAllRows]);
 
     const badges = [
         { name: 'أول كلمة', detail: 'حل أول كلمة', done: me.solved >= 1 },
@@ -1565,6 +1744,7 @@ export function App() {
                                         احفظ
                                     </button>
                                 </div>
+                                <CollegePicker value={collegeDraft} onPick={setCollegeDraft} />
                                 <button type="button" className="wg-name-skip" onClick={() => closeName(true)}>
                                     بعدين
                                 </button>
@@ -1633,6 +1813,15 @@ export function App() {
                                     >
                                         الكل
                                     </button>
+                                    <button
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={lbTab === 'colleges'}
+                                        className={lbTab === 'colleges' ? 'is-on' : ''}
+                                        onClick={() => setLbTab('colleges')}
+                                    >
+                                        الكليات
+                                    </button>
                                 </div>
                                 <label className="wg-lb-name">
                                     <span>اسمك</span>
@@ -1650,7 +1839,29 @@ export function App() {
                                         }}
                                     />
                                 </label>
-                                {lbTab === 'me' ? (
+                                {lbTab === 'colleges' ? (
+                                    collegeRows === null ? (
+                                        <p className="wg-modal-note">بجيب ترتيب الكليات…</p>
+                                    ) : collegeRows.length === 0 ? (
+                                        <p className="wg-modal-note">لسه محدش كتب كليته النهاردة.</p>
+                                    ) : (
+                                        <ol className="wg-lb wg-lb-colleges">
+                                            {collegeRows.map((row, index) => (
+                                                <li
+                                                    key={row.college}
+                                                    className={index < 3 ? `is-top is-top-${index + 1}` : undefined}
+                                                >
+                                                    <span className="wg-lb-rank">{index + 1}</span>
+                                                    <span className="wg-lb-who">
+                                                        <b>{row.college}</b>
+                                                        <em>{row.players} لاعب</em>
+                                                    </span>
+                                                    <span className="wg-lb-guess">{row.points}</span>
+                                                </li>
+                                            ))}
+                                        </ol>
+                                    )
+                                ) : lbTab === 'me' ? (
                                     <p className="wg-modal-note">
                                         على الجهاز ده انت لوحدك. الرقم اللي فوق هو أطول سلسلة وصلتلها.
                                     </p>
@@ -1675,6 +1886,7 @@ export function App() {
                                                     <em style={{ color: fireColor(row.streak) }}>
                                                         {fireTitle(row.streak)}
                                                     </em>
+                                                    {row.college ? <span className="wg-lb-college">{row.college}</span> : null}
                                                 </span>
                                                 <FireScore streak={row.streak} scale={0.55} />
                                                 <span className="wg-lb-guess">{row.guesses}</span>
@@ -1682,7 +1894,11 @@ export function App() {
                                         ))}
                                     </ol>
                                 )}
-                                <p className="wg-modal-note">الترتيب بأطول سلسلة، ولو اتساوت أقل محاولات. النتايج بتتسجل على السيرفر.</p>
+                                <p className="wg-modal-note">
+                                    {lbTab === 'colleges'
+                                        ? 'النقط: كل فوز بيدي ٧ ناقص عدد المحاولات.'
+                                        : 'الترتيب بأطول سلسلة، ولو اتساوت أقل محاولات. النتايج بتتسجل على السيرفر.'}
+                                </p>
                             </>
                         ) : null}
 
@@ -1771,14 +1987,24 @@ export function App() {
                         ) : null}
 
                         {modal === 'settings' ? (
-                            <button
-                                type="button"
-                                className="wg-toggle"
-                                onClick={() => writeProfile({ ...me, mute: !me.mute })}
-                                aria-pressed={Boolean(me.mute)}
-                            >
-                                {me.mute ? 'الصوت مكتوم — دوس تشغّله' : 'الصوت شغال — دوس تكتمه'}
-                            </button>
+                            <>
+                                <button
+                                    type="button"
+                                    className="wg-toggle"
+                                    onClick={() => writeProfile({ ...me, mute: !me.mute })}
+                                    aria-pressed={Boolean(me.mute)}
+                                >
+                                    {me.mute ? 'الصوت مكتوم — دوس تشغّله' : 'الصوت شغال — دوس تكتمه'}
+                                </button>
+                                <CollegePicker
+                                    value={me.college || ''}
+                                    onPick={(next) => {
+                                        writeProfile({ ...me, college: next });
+                                        setCollegeDraft(next);
+                                        if (!TEST_MODE && me.pid) pushCollege(me.pid, next).catch(() => undefined);
+                                    }}
+                                />
+                            </>
                         ) : null}
                     </ModalCard>
                 ) : null}
