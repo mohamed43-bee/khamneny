@@ -2252,7 +2252,7 @@ export function App() {
                                 <p className="wg-modal-note">
                                     {lbTab === 'colleges'
                                         ? 'النقط: كل فوز بيدي ٧ ناقص عدد المحاولات.'
-                                        : 'الترتيب بأطول سلسلة، ولو اتساووا الأعلى مستوى. النتايج بتتسجل على السيرفر.'}
+                                        : 'النتايج بتتسجل على السيرفر.'}
                                 </p>
                                 {adminUnlocked ? (
                                     <p className="wg-lb-count">
@@ -2509,4 +2509,4 @@ export function App() {
             </div>
         </FileCard>
     );
-    }
+                                    }
