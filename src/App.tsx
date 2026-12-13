@@ -890,6 +890,38 @@ const COLLEGES: string[] = [
     'لغات وترجمة',
 ];
 
+function Confetti() {
+    const [alive, setAlive] = useState(true);
+    useEffect(() => {
+        const timer = setTimeout(() => setAlive(false), 1700);
+        return () => clearTimeout(timer);
+    }, []);
+    if (!alive) return null;
+    let reduced = false;
+    try {
+        reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch {
+        reduced = false;
+    }
+    if (reduced) return null;
+    const colours = ['#4C9D68', '#B98B1D', '#F5DABF', '#6C151E'];
+    return (
+        <div className="wg-confetti" aria-hidden="true">
+            {Array.from({ length: 18 }, (_, index) => (
+                <span
+                    key={index}
+                    style={{
+                        insetInlineStart: `${(index * 5.4 + 2) % 100}%`,
+                        animationDelay: `${(index % 6) * 80}ms`,
+                        background: colours[index % colours.length],
+                        transform: `rotate(${(index * 37) % 360}deg)`,
+                    }}
+                />
+            ))}
+        </div>
+    );
+}
+
 function CollegePicker({ value, onPick }: { value: string; onPick: (next: string) => void }) {
     const [query, setQuery] = useState('');
     const needle = query.trim();
@@ -989,6 +1021,7 @@ export function App() {
     const [shake, setShake] = useState(0);
     const [toast, setToast] = useState<{ id: number; text: string; tone: 'info' | 'win' | 'bad' } | null>(null);
     const [secondsLeft, setSecondsLeft] = useState(() => secondsToNextFajr());
+    const [confetti, setConfetti] = useState(0);
 
     const savedProgress = TEST_MODE ? testProgress : progress;
     const savedProfile = TEST_MODE ? testProfile : profile;
@@ -1221,6 +1254,7 @@ export function App() {
             }
             writeProgress({ date: today, guesses: usedGuesses, status: won ? 'won' : 'lost', hinted: state.hinted });
             if (won) {
+                setConfetti((count) => count + 1);
                 beep(WIN);
                 say(`صح! الإجابة كانت ${answerDisplay}. +${me.double ? reward * 2 : reward} كوينز`, 'win');
             } else {
@@ -1520,6 +1554,7 @@ export function App() {
                             <path d="M8.5 19.5h7" />
                             <path d="M9.5 16h5l.7 3.5h-6.4L9.5 16Z" />
                         </svg>
+                        <span>ترتيبك</span>
                     </button>
                     <button type="button" className="wg-icon" onClick={() => setModal('hint')} aria-label="تلميح">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1527,6 +1562,7 @@ export function App() {
                             <path d="M10 21h4" />
                             <path d="M12 3a6 6 0 0 0-3.4 10.9V16h6.8v-2.1A6 6 0 0 0 12 3z" />
                         </svg>
+                        <span>تلميح</span>
                     </button>
                     <button type="button" className="wg-icon" onClick={() => setModal('stats')} aria-label="إحصائيات">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -1534,6 +1570,7 @@ export function App() {
                             <rect x="10" y="6" width="4" height="14" rx="1.4" />
                             <rect x="16" y="9" width="4" height="11" rx="1.4" />
                         </svg>
+                        <span>إحصائياتك</span>
                     </button>
                     <button type="button" className="wg-icon" onClick={() => setModal('help')} aria-label="طريقة اللعب">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
@@ -1541,16 +1578,21 @@ export function App() {
                             <path d="M9.6 9.2a2.5 2.5 0 1 1 3.3 2.4c-.7.3-1.1.9-1.1 1.6v.4" />
                             <circle cx="11.8" cy="16.6" r="1" fill="currentColor" stroke="none" />
                         </svg>
+                        <span>طريقة اللعب</span>
                     </button>
                     <button type="button" ref={shopButton} className="wg-icon" aria-label="المتجر" onClick={() => {
                         setShopMessage('');
                         setModal('shop');
-                    }}><ShopIcon name="shop" size={22} /></button>
+                    }}>
+                        <ShopIcon name="shop" size={22} />
+                        <span>متجر</span>
+                    </button>
                     <button type="button" className="wg-icon" onClick={() => setModal('settings')} aria-label="إعدادات">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                             <circle cx="12" cy="12" r="3.2" />
                             <path d="M12 3.2v2.4M12 18.4v2.4M3.2 12h2.4M18.4 12h2.4M5.8 5.8l1.7 1.7M16.5 16.5l1.7 1.7M18.2 5.8l-1.7 1.7M7.5 16.5l-1.7 1.7" />
                         </svg>
+                        <span>الوضع</span>
                     </button>
                 </div>
 
@@ -1665,6 +1707,7 @@ export function App() {
                     </div>
                 ) : (
                     <>
+                        <p className="wg-grid-head">خمّن الكلمة الصح</p>
                         {me.played === 0 && guesses.length === 0 ? (
                             <p className="wg-first-hint">اكتب أي كلمة من ٥ حروف واضغط تحقق</p>
                         ) : null}
@@ -1682,6 +1725,12 @@ export function App() {
                                 );
                             })}
                         </div>
+
+                        {playing ? (
+                            <p className="wg-answer-peek" aria-hidden="true">
+                                <span className="wg-answer-blur">الإجابة: {answerDisplay}</span>
+                            </p>
+                        ) : null}
 
                         {error ? (
                             <p className="wg-error" role="alert">
@@ -1732,11 +1781,11 @@ export function App() {
                                 <div className="wg-ex">
                                     <Tiles guess="مكتبه" marks={['correct', 'present', 'absent', 'absent', 'absent'] as Mark[]} />
                                 </div>
+                                <p className="wg-modal-p">خمّن كلمة من ٥ حروف في ٦ محاولات.</p>
                                 <p className="wg-modal-p">
-                                    الأخضر يعني الحرف في مكانه الصح، والأصفر يعني الحرف في الكلمة بس في مكان تاني.
-                                    الرمادي يعني الحرف مش في الكلمة خالص.
+                                    الأخضر في مكانه، والأصفر في الكلمة بس مكان تاني، والرمادي مش في الكلمة خالص.
                                 </p>
-                                <p className="wg-modal-p">اكتب أي كلمة من ٥ حروف واضغط تحقق — مش لازم تكون الإجابة.</p>
+                                <p className="wg-modal-p">اكتب أي كلمة واضغط تحقق — مش لازم تكون الإجابة.</p>
                                 <button
                                     type="button"
                                     className="wg-name-save wg-intro-go"
@@ -1781,9 +1830,9 @@ export function App() {
 
                         {modal === 'help' ? (
                             <>
+                                <p className="wg-modal-p">خمّن كلمة من ٥ حروف في ٦ محاولات.</p>
                                 <p className="wg-modal-p">
-                                    كلمة جديدة كل يوم من خمس حروف وست محاولات علشان توصلها. كل يوم كلمة واحدة
-                                    بتتغير فجر كل يوم.
+                                    الأخضر في مكانه، والأصفر في الكلمة بس مكان تاني، والرمادي مش في الكلمة خالص.
                                 </p>
                                 <div className="wg-ex">
                                     <Tiles guess="مكتبه" marks={EX_RIGHT} />
