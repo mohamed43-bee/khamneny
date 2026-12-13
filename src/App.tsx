@@ -1147,9 +1147,11 @@ export function App() {
         };
     }, [state.status, today]);
 
-    // The college picker starts from whatever the player already saved.
+    // The pickers start from whatever the player already saved, and the board's
+    // rename box shows the current name instead of opening empty.
     useEffect(() => {
         if (modal === 'name' || modal === 'settings') setCollegeDraft(me.college || '');
+        if (modal === 'board' || modal === 'name') setNameDraft(me.name || '');
     }, [modal]);
 
     useEffect(() => {
@@ -2108,4 +2110,4 @@ export function App() {
             </div>
         </FileCard>
     );
-    }
+}
