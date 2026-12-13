@@ -69,7 +69,7 @@ type Profile = {
     history: Record<string, DayRecord>;
     // A round that ended before the player picked a name waits here, off the
     // board, and goes up the moment the name is written.
-    pending?: { day: string; streak: number; guesses: number };
+    pending?: { day: string; streak: number; guesses: number; secs?: number | null };
 };
 
 const EMPTY_PROGRESS: Progress = { date: '', guesses: [], status: 'playing', hinted: false };
@@ -461,6 +461,103 @@ async function pushScore(row: ScoreRow): Promise<SaveResult> {
     } catch {
         return 'failed';
     }
+}
+
+// ---------- the board ----------
+// The ranking happens in the database, so the phone never pulls a day's rows
+// and sorts them: three small functions answer the three lists.
+
+type AllTimeRow = { id: string; name: string; college: string | null; level: number | null; best_streak: number; guesses: number };
+type TodayRow = {
+    pos: number;
+    id: string;
+    name: string;
+    college: string | null;
+    level: number | null;
+    streak: number;
+    guesses: number;
+    secs: number | null;
+    is_me: boolean;
+};
+type CollegeRow = { college: string; players: number; points: number };
+
+function rpcHeaders(): Record<string, string> {
+    return { apikey: SCORES_API.key, Authorization: `Bearer ${SCORES_API.key}`, 'Content-Type': 'application/json' };
+}
+
+async function callBoard<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+    if (!SCORES_API.url || !SCORES_API.key) throw new Error('no db');
+    const res = await fetchWithTimeout(
+        `${SCORES_API.url}/rest/v1/rpc/${fn}`,
+        { method: 'POST', headers: rpcHeaders(), body: JSON.stringify(args) },
+        6000,
+    );
+    if (!res.ok) throw new Error(`read ${res.status}`);
+    return (await res.json()) as T;
+}
+
+const loadAllTime = () => callBoard<AllTimeRow[]>('board_alltime', { p_limit: 10 });
+const loadToday = (day: string, id: string) => callBoard<TodayRow[]>('board_today', { p_day: day, p_id: id || null, p_limit: 3 });
+const loadColleges = (day: string) => callBoard<CollegeRow[]>('board_colleges', { p_day: day });
+const loadNamedCount = (day: string) => callBoard<number>('board_today_named', { p_day: day });
+
+// The solve time rides on the score row, so a tie on guesses is settled by speed.
+async function pushScoreTime(id: string, day: string, secs: number): Promise<void> {
+    if (!SCORES_API.url || !SCORES_API.key) return;
+    await fetchWithTimeout(`${SCORES_API.url}/rest/v1/rpc/set_score_time`, {
+        method: 'POST',
+        headers: rpcHeaders(),
+        body: JSON.stringify({ p_id: id, p_day: day, p_secs: secs }),
+    }).catch(() => undefined);
+}
+
+// Until those functions are installed in the database, the day is ranked on the
+// phone the old way so the board never goes blank.
+function localBoard(rows: ScoreRow[], meId: string): { all: AllTimeRow[]; today: TodayRow[]; colleges: CollegeRow[] } {
+    const seen = new Set<string>();
+    const one: ScoreRow[] = [];
+    rows.forEach((row) => {
+        if (!hasName(row.name) || seen.has(row.id)) return;
+        seen.add(row.id);
+        one.push(row);
+    });
+    const all = newestPerPlayer(rows).map((row) => ({
+        id: row.id,
+        name: row.name,
+        college: row.college ?? null,
+        level: row.level ?? null,
+        best_streak: row.streak,
+        guesses: row.guesses,
+    }));
+    const today = one
+        .slice()
+        .sort((a, b) => a.guesses - b.guesses || a.streak - b.streak)
+        .map((row, index) => ({
+            pos: index + 1,
+            id: row.id,
+            name: row.name,
+            college: row.college ?? null,
+            level: row.level ?? null,
+            streak: row.streak,
+            guesses: row.guesses,
+            secs: null,
+            is_me: row.id === meId,
+        }))
+        .filter((row) => row.pos <= 3 || row.is_me);
+    const map = new Map<string, CollegeRow>();
+    one.forEach((row) => {
+        const college = (row.college || '').trim();
+        if (!college) return;
+        const entry = map.get(college) || { college, players: 0, points: 0 };
+        entry.players += 1;
+        entry.points += Math.max(1, 7 - Math.min(row.guesses, 6));
+        map.set(college, entry);
+    });
+    return {
+        all,
+        today,
+        colleges: [...map.values()].sort((a, b) => b.points - a.points || b.players - a.players),
+    };
 }
 
 // ---------- text handling ----------
@@ -1022,12 +1119,16 @@ export function App() {
     // take the screen, so the word is actually seen.
     const [reveal, setReveal] = useState(false);
     const revealTimer = useRef<number | null>(null);
+    // When today's board became playable: the start of the solve time.
+    const startRef = useRef(0);
     const [shopMessage, setShopMessage] = useState('');
     const [lbTab, setLbTab] = useState<'all' | 'colleges'>('all');
-    const [lbAllRows, setLbAllRows] = useState<ScoreRow[] | null>(null);
-    const [collegeDraft, setCollegeDraft] = useState('');
-    const [lbRows, setLbRows] = useState<ScoreRow[] | null>(null);
+    const [boardAll, setBoardAll] = useState<AllTimeRow[] | null>(null);
+    const [boardToday, setBoardToday] = useState<TodayRow[] | null>(null);
+    const [boardColleges, setBoardColleges] = useState<CollegeRow[] | null>(null);
+    const [namedCount, setNamedCount] = useState<number | null>(null);
     const [lbError, setLbError] = useState('');
+    const [collegeDraft, setCollegeDraft] = useState('');
     const [calOffset, setCalOffset] = useState(0);
     const [nameDraft, setNameDraft] = useState('');
     const [adminOpen, setAdminOpen] = useState(false);
@@ -1212,37 +1313,67 @@ export function App() {
         };
     }, [today, adminOpen, adminUnlocked]);
 
+    // The board is read when it opens, and ranked in the database.
     useEffect(() => {
         if (modal !== 'board') return;
         let alive = true;
         setLbError('');
-        Promise.all([fetchScores(today), fetchScoreRows(today)])
-            .then(([top, all]) => {
+        setBoardAll(null);
+        setBoardToday(null);
+        setBoardColleges(null);
+        (async () => {
+            try {
+                const [all, todayRows, colleges] = await Promise.all([loadAllTime(), loadToday(today, me.pid), loadColleges(today)]);
                 if (!alive) return;
-                setLbRows(top);
-                setLbAllRows(all);
-            })
-            .catch((error: Error) => {
-                if (alive) setLbError(error.message || 'مش قادر أجيب النتايج');
-            });
+                setBoardAll(all);
+                setBoardToday(todayRows);
+                setBoardColleges(colleges);
+            } catch {
+                try {
+                    const rows = await fetchScoreRows(today);
+                    if (!alive) return;
+                    const local = localBoard(rows, me.pid);
+                    setBoardAll(local.all);
+                    setBoardToday(local.today);
+                    setBoardColleges(local.colleges);
+                    setNamedCount(new Set(rows.filter((row) => hasName(row.name)).map((row) => row.id)).size);
+                } catch (error) {
+                    if (alive) setLbError((error as Error).message || 'مش قادر أجيب النتايج');
+                }
+            }
+        })();
         return () => {
             alive = false;
         };
-    }, [modal, lbTab, today]);
+    }, [modal, today, me.pid]);
 
     // The share text names the leader, so the board is read once the round is done.
     useEffect(() => {
         if (state.status === 'playing' || !SCORES_API.url) return;
         let alive = true;
-        fetchScores(today)
+        loadAllTime()
             .then((rows) => {
-                if (alive) setLbRows((current) => current ?? rows);
+                if (alive) setBoardAll((current) => current ?? rows);
             })
             .catch(() => undefined);
         return () => {
             alive = false;
         };
-    }, [state.status, today]);
+    }, [state.status]);
+
+    // How many of today's players set a name: the other half of his own number.
+    useEffect(() => {
+        if (!adminUnlocked && !PUBLIC_STATS) return;
+        let alive = true;
+        loadNamedCount(today)
+            .then((n) => {
+                if (alive && typeof n === 'number') setNamedCount(n);
+            })
+            .catch(() => undefined);
+        return () => {
+            alive = false;
+        };
+    }, [today, adminUnlocked]);
 
     // The pickers start from whatever the player already saved, and the board's
     // rename box shows the current name instead of opening empty.
@@ -1264,6 +1395,29 @@ export function App() {
         [],
     );
 
+    // The solve clock starts when the round can actually be played, and it is kept
+    // on the device so a reload mid-round does not restart it.
+    useEffect(() => {
+        if (!playing || !wordLoaded || !dictReady || startRef.current) return;
+        try {
+            const raw = localStorage.getItem('klima.start');
+            const saved = raw ? (JSON.parse(raw) as { day?: string; at?: number }) : null;
+            if (saved && saved.day === today && typeof saved.at === 'number' && saved.at > 0) {
+                startRef.current = saved.at;
+                return;
+            }
+        } catch {
+            /* storage blocked */
+        }
+        const at = Date.now();
+        startRef.current = at;
+        try {
+            localStorage.setItem('klima.start', JSON.stringify({ day: today, at }));
+        } catch {
+            /* storage blocked */
+        }
+    }, [playing, wordLoaded, dictReady, today]);
+
     const say = useCallback((text: string, tone: 'info' | 'win' | 'bad' = 'info') => {
         setToast({ id: Date.now(), text, tone });
     }, []);
@@ -1284,6 +1438,7 @@ export function App() {
                 level: levelOfXp(xpOf(me.history || {})),
             })
                 .then((result) => {
+                    if (result === 'saved' && pending.secs) pushScoreTime(me.pid, pending.day, pending.secs).catch(() => undefined);
                     if (result === 'failed') {
                         say('النتيجة محفوظة على الجهاز، بس مش قادر أوصلها للسيرفر دلوقتي.', 'bad');
                     }
@@ -1318,10 +1473,13 @@ export function App() {
             const reward = won ? 20 + (MAX_GUESSES - attempts) * 5 : 5;
             const coins = me.coins + (me.double ? reward * 2 : reward);
             const pid = me.pid || makeId();
+            // Seconds from the board being ready to the winning guess: the tie-break
+            // for today's list. A missing start time leaves the time unrecorded.
+            const secs = won && startRef.current ? Math.max(1, Math.round((Date.now() - startRef.current) / 1000)) : null;
             const nextHistory = { ...(me.history || {}), [today]: { won, guesses: attempts } };
             const boardName = (me.name || '').trim().slice(0, 14);
             // No name, no row: the result waits on the device until he picks one.
-            const pendingRow = won && !boardName ? { day: today, streak: nextStreak, guesses: attempts } : undefined;
+            const pendingRow = won && !boardName ? { day: today, streak: nextStreak, guesses: attempts, secs } : undefined;
             writeProfile({
                 ...me,
                 pid,
@@ -1348,6 +1506,7 @@ export function App() {
                     level: levelOfXp(xpOf(nextHistory)),
                 })
                     .then((result) => {
+                        if (result === 'saved' && secs) pushScoreTime(pid, today, secs).catch(() => undefined);
                         if (result === 'failed') {
                             say('النتيجة محفوظة على الجهاز، بس مش قادر أوصلها للسيرفر دلوقتي.', 'bad');
                         }
@@ -1537,8 +1696,8 @@ export function App() {
         else say(confirmed);
     };
 
-    // The share text names today's leader, with their college when they picked one.
-    const leaderRow = lbRows && lbRows.length ? lbRows[0] : null;
+    // The share text names the all-time leader, with their college when they picked one.
+    const leaderRow = boardAll && boardAll.length ? boardAll[0] : null;
     const leaderLine = leaderRow
         ? leaderRow.college
             ? `المتصدر: ${leaderRow.name} من ${leaderRow.college}`
@@ -1583,41 +1742,11 @@ export function App() {
             .map((day) => day.guesses);
         return list.length ? Math.min(...list) : 0;
     }, [me.history]);
-    // Where he sits on the board that is open right now.
-    const myRowIndex = lbRows ? lbRows.findIndex((row) => row.id === me.pid) : -1;
-    const myBoardStreak = lbTab === 'all' && myRowIndex >= 0 && lbRows ? lbRows[myRowIndex].streak : me.best || 0;
-    const myRank = myRowIndex >= 0 ? myRowIndex + 1 : null;
+    // Where he sits on the all-time board.
+    const myAllIndex = boardAll ? boardAll.findIndex((row) => row.id === me.pid) : -1;
+    const myAllRank = myAllIndex >= 0 ? myAllIndex + 1 : null;
+    const myBest = (myAllIndex >= 0 && boardAll ? boardAll[myAllIndex].best_streak : 0) || me.best || 0;
     const myLevel = useMemo(() => levelOfXp(xpOf(me.history)), [me.history]);
-
-    // College ranking, worked out from today's rows on the device: a win is worth
-    // 7 minus the guesses it took, so a first-try win carries the most points.
-    const collegeRows = useMemo(() => {
-        if (!lbAllRows) return null;
-        const seen = new Set<string>();
-        const map = new Map<string, { college: string; players: number; points: number }>();
-        lbAllRows.forEach((row) => {
-            if (seen.has(row.id)) return;
-            seen.add(row.id);
-            if (!hasName(row.name)) return;
-            const college = (row.college || '').trim();
-            if (!college) return;
-            const entry = map.get(college) || { college, players: 0, points: 0 };
-            entry.players += 1;
-            entry.points += Math.max(1, 7 - Math.min(row.guesses, 6));
-            map.set(college, entry);
-        });
-        return [...map.values()].sort((a, b) => b.points - a.points || b.players - a.players);
-    }, [lbAllRows]);
-
-    // How many of today's rows carry a name: the other half of his own number.
-    const namedCount = useMemo(() => {
-        if (!lbAllRows) return null;
-        const ids = new Set<string>();
-        lbAllRows.forEach((row) => {
-            if (hasName(row.name)) ids.add(row.id);
-        });
-        return ids.size;
-    }, [lbAllRows]);
 
     const badges = [
         { name: 'أول كلمة', detail: 'حل أول كلمة', done: me.solved >= 1 },
@@ -2003,18 +2132,19 @@ export function App() {
 
                         {modal === 'board' ? (
                             <>
+                                <p className="wg-modal-note wg-lb-rule">الترتيب بأطول سلسلة، ولو اتساووا الأعلى مستوى</p>
                                 <div className="wg-lb-me">
-                                    <span className="wg-lb-rank">{myRank === null ? '—' : myRank}</span>
+                                    <span className="wg-lb-rank">{myAllRank === null ? '—' : myAllRank}</span>
                                     <span className="wg-lb-who">
                                         <b>
                                             <LevelBadge level={myLevel} />
                                             {hasName(me.name) ? me.name : 'من غير اسم'}
                                         </b>
-                                        <em style={{ color: fireColor(myBoardStreak) }}>{fireTitle(myBoardStreak)}</em>
+                                        <em style={{ color: fireColor(myBest) }}>{fireTitle(myBest)}</em>
                                     </span>
-                                    <FireScore streak={myBoardStreak} scale={0.8} />
+                                    <FireScore streak={myBest} scale={0.8} />
                                 </div>
-                                <p className="wg-lb-me-foot">{myFewest ? `مركزك · أقل محاولات ${myFewest}` : 'مركزك'}</p>
+                                <p className="wg-lb-me-foot">{myAllRank === null ? 'لسه بره العشرة' : 'مركزك في العشرة'}</p>
 
                                 <div className="wg-lb-tabs" role="tablist">
                                     <button
@@ -2055,13 +2185,13 @@ export function App() {
                                     />
                                 </label>
                                 {lbTab === 'colleges' ? (
-                                    collegeRows === null ? (
+                                    boardColleges === null ? (
                                         <p className="wg-modal-note">بجيب ترتيب الكليات…</p>
-                                    ) : collegeRows.length === 0 ? (
+                                    ) : boardColleges.length === 0 ? (
                                         <p className="wg-modal-note">لسه محدش كتب كليته النهاردة.</p>
                                     ) : (
                                         <ol className="wg-lb wg-lb-colleges">
-                                            {collegeRows.map((row, index) => (
+                                            {boardColleges.map((row, index) => (
                                                 <li
                                                     key={row.college}
                                                     className={index < 3 ? `is-top is-top-${index + 1}` : undefined}
@@ -2080,35 +2210,49 @@ export function App() {
                                     <p className="wg-modal-note">الليدربورد العالمي لسه مش موصول بقاعدة بيانات.</p>
                                 ) : lbError ? (
                                     <p className="wg-modal-note">مش قادر أجيب النتايج ({lbError}).</p>
-                                ) : lbRows === null ? (
+                                ) : boardAll === null ? (
                                     <p className="wg-modal-note">بجيب النتايج…</p>
-                                ) : lbRows.length === 0 ? (
+                                ) : boardAll.length === 0 ? (
                                     <p className="wg-modal-note">لسه محدش سجّل نتيجة.</p>
                                 ) : (
                                     <ol className="wg-lb">
-                                        {lbRows.map((row, index) => (
-                                            <li key={`${row.id}-${row.day}`} className={row.id === me.pid ? 'is-me' : undefined}>
+                                        {boardAll.map((row, index) => (
+                                            <li key={row.id} className={row.id === me.pid ? 'is-me' : undefined}>
                                                 <span className="wg-lb-rank">{index + 1}</span>
                                                 <span className="wg-lb-who">
                                                     <b>
                                                         <LevelBadge level={row.level ?? 1} />
                                                         {row.name}
                                                     </b>
-                                                    <em style={{ color: fireColor(row.streak) }}>
-                                                        {fireTitle(row.streak)}
-                                                    </em>
                                                     {row.college ? <span className="wg-lb-college">{row.college}</span> : null}
                                                 </span>
-                                                <FireScore streak={row.streak} scale={0.55} />
+                                                <FireScore streak={row.best_streak} scale={0.55} />
                                                 <span className="wg-lb-guess">{row.guesses}</span>
                                             </li>
                                         ))}
                                     </ol>
                                 )}
+                                {lbTab === 'all' && boardToday && boardToday.length ? (
+                                    <>
+                                        <p className="wg-modal-sub">النهاردة</p>
+                                        <ol className="wg-lb wg-lb-today">
+                                            {boardToday.map((row) => (
+                                                <li key={row.id} className={row.is_me ? 'is-me' : undefined}>
+                                                    <span className="wg-lb-rank">{row.pos}</span>
+                                                    <span className="wg-lb-who">
+                                                        <b>{row.is_me ? 'إنت' : row.name}</b>
+                                                        <em>{row.secs ? `${row.secs}ث` : 'من غير وقت'}</em>
+                                                    </span>
+                                                    <span className="wg-lb-guess">{row.guesses}</span>
+                                                </li>
+                                            ))}
+                                        </ol>
+                                    </>
+                                ) : null}
                                 <p className="wg-modal-note">
                                     {lbTab === 'colleges'
                                         ? 'النقط: كل فوز بيدي ٧ ناقص عدد المحاولات.'
-                                        : 'الترتيب بأطول سلسلة، ولو اتساوت أقل محاولات. النتايج بتتسجل على السيرفر.'}
+                                        : 'الترتيب بأطول سلسلة، ولو اتساووا الأعلى مستوى. النتايج بتتسجل على السيرفر.'}
                                 </p>
                                 {adminUnlocked ? (
                                     <p className="wg-lb-count">
