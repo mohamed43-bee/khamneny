@@ -1381,16 +1381,21 @@ export function App() {
         writeProfile({ ...me, coins: me.coins > 40 ? 40 : me.coins, eco: 1 });
     }, [savedProfile, me, writeProfile]);
 
-    // A saved name comes back from the cookie when the profile lost it.
+    // A saved name comes back from the cookie when the profile lost it, and a
+    // profile that already has a name seeds the cookie on the first load after
+    // this update, so the fallback exists before it is ever needed.
     const nameRestored = useRef(false);
     useEffect(() => {
+        if (me.name) {
+            rememberName(me.name, me.pid);
+            return;
+        }
         if (nameRestored.current) return;
         nameRestored.current = true;
-        if (me.name) return;
         const fromCookie = readCookie(NAME_COOKIE);
         if (!fromCookie) return;
         writeProfile({ ...me, name: fromCookie, pid: me.pid || readCookie(PID_COOKIE) });
-    }, [me, writeProfile]);
+    }, [me.name, me.pid, me, writeProfile]);
 
     // First visit on a device: show «إزاي تلعب» once, then remember it.
     // Two asks at most: the first before a round, the second on the first end screen.
