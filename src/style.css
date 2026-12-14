@@ -355,7 +355,7 @@ body { background: #6C151E; }
 
 /* Phone keyboard: the three phone rows and a separate wide submit.
    Sized so the board, the three rows and the submit fit one 360x640 phone screen. */
-.wg-icons { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; padding: 2px 0 0; width: 100%; }
+.wg-icons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 2px 0 0; width: 100%; }
 .wg-icons .wg-icon { width: 100%; min-height: 46px; height: auto; display: grid; grid-template-rows: 24px auto; place-items: center; gap: 2px; padding: 2px 0; }
 .wg-icons .wg-icon svg { width: 23px; height: 23px; }
 .wg-icons .wg-icon span { font-size: 9.5px; font-weight: 700; line-height: 1.1; color: #F5DABF; white-space: nowrap; }
@@ -839,3 +839,97 @@ body { color: #F5DABF; }
 }
 /* The college under a player's name on the board. */
 .wg-lb-college { display: block; font-size: 10px; font-weight: 600; color: #C9A78E; margin-top: 1px; }
+
+/* ---------- the account tab ---------- */
+
+.wg-set-list { display: grid; gap: 7px; margin-top: 4px; }
+.wg-set-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 13px;
+    border-radius: 8px;
+    border: 1px solid rgba(245,218,191,0.28);
+    background: #154B46;
+    color: #F5DABF;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    text-align: start;
+}
+.wg-set-row b {
+    font-size: 12px;
+    font-weight: 700;
+    color: #F5DABF;
+    background: rgba(245,218,191,0.16);
+    padding: 4px 10px;
+    border-radius: 999px;
+}
+.wg-danger {
+    width: 100%;
+    min-height: 44px;
+    border-radius: 8px;
+    border: 1px solid rgba(245,218,191,0.55);
+    background: transparent;
+    color: #F5DABF;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+}
+.wg-danger.is-final { background: #F5DABF; border-color: #F5DABF; color: #6C151E; }
+.wg-danger-box { display: grid; gap: 8px; }
+.wg-danger-box p { margin: 0; font-size: 12.5px; font-weight: 600; color: #E0BC9E; line-height: 1.5; }
+.wg-danger-cancel {
+    width: 100%;
+    min-height: 38px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #E0BC9E;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+}
+.wg-lb-noname {
+    width: 100%;
+    margin-top: 10px;
+    min-height: 42px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px dashed rgba(245,218,191,0.45);
+    background: transparent;
+    color: #F5DABF;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+/* ---------- the day look ---------- */
+
+body.wg-day-page, body.wg-day-page #root { background: #F1E4CC; }
+body.wg-day-page .file-card { --ds-page: #F1E4CC; --ds-ink: #2B1512; --ds-ink-2: #5C3A2E; --ds-hairline: rgba(43,21,18,0.22); --ds-teal: #2B1512; background: #F1E4CC; color: #2B1512; }
+
+.wg.is-day { --wg-line: rgba(43,21,18,0.24); --wg-line-live: rgba(43,21,18,0.5); --wg-ink: #2B1512; --wg-ink-2: #5C3A2E; color: #2B1512; }
+.wg.is-day .wg-icon { color: #2B1512; }
+.wg.is-day .wg-icon span { color: #2B1512; }
+.wg.is-day .wg-hud { color: #5C3A2E; }
+.wg.is-day .wg-coins-btn { border-color: rgba(43,21,18,0.4); background: #FFFBF2; color: #2B1512; }
+.wg.is-day .wg-grid-head { color: #2B1512; }
+.wg.is-day .wg-tile { background: #FFFBF2; border-color: rgba(43,21,18,0.24); color: #2B1512; }
+.wg.is-day .wg-tile.is-empty { background: #FBF3E4; border-color: rgba(43,21,18,0.18); }
+.wg.is-day .wg-tile.is-correct { background: #2F7A55; border-color: #2F7A55; color: #FFFBF2; }
+.wg.is-day .wg-tile.is-present { background: #C98A2E; border-color: #C98A2E; color: #FFFBF2; }
+.wg.is-day .wg-tile.is-absent { background: #E2D5C0; border-color: #E2D5C0; color: #8A7B6C; }
+.wg.is-day .wg-key { background: #FFFBF2; color: #2B1512; border-color: rgba(43,21,18,0.2); }
+.wg.is-day .wg-key.is-correct { background: #2F7A55; color: #FFFBF2; border-color: #2F7A55; }
+.wg.is-day .wg-key.is-present { background: #C98A2E; color: #FFFBF2; border-color: #C98A2E; box-shadow: none; }
+.wg.is-day .wg-key.is-absent { background: #E2D5C0; color: #8A7B6C; border-color: #E2D5C0; }
+.wg.is-day .wg-key.is-action { background: #EAD9BC; color: #2B1512; }
+.wg.is-day .wg-key.is-action.is-wide { background: #2B1512; color: #FFFBF2; }
+.wg.is-day .wg-error { color: #8E1F2A; }
+.wg.is-day .wg-pill { border-color: rgba(43,21,18,0.45); color: #2B1512; }
+.wg-college-pop { margin-top: 7px; }
