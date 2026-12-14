@@ -200,21 +200,24 @@ body { background: #6C151E; }
 
 .wg-modal {
     position: fixed;
-    top: 0;
-    left: 0;
-    width: 100vw;
-    height: 100vh;
-    min-height: 100dvh;
+    /* inset, never 100vw: a browser that reserves scrollbar space makes 100vw
+       wider than the screen, which shifted the panel sideways. */
+    inset: 0;
+    width: auto;
+    height: auto;
     z-index: 40;
     display: grid;
     place-items: center;
     padding: 10px;
+    overflow: hidden;
     background: rgba(0, 0, 0, 0.72);
 }
 .wg-modal-card {
     width: 100%;
-    max-width: 340px;
+    max-width: min(340px, 100%);
     max-height: 100%;
+    /* the panel scrolls down only: nothing inside may drag it sideways */
+    overflow-x: hidden;
     overflow-y: auto;
     background: #0F3D3A;
     color: #F5DABF;
@@ -960,3 +963,23 @@ body.wg-day-page .file-card { --ds-page: #F1E4CC; --ds-ink: #2B1512; --ds-ink-2:
 .wg-sheet .wg-icon:active { background: rgba(245,218,191,0.3); }
 .wg-set-row.is-done { background: rgba(245,218,191,0.14); border-style: solid; }
 .wg-install-inline { margin-top: 8px; }
+
+/* ---------- nothing may push the page sideways ---------- */
+
+html, body { overflow-x: hidden; max-width: 100%; }
+
+/* Long labels wrap inside their card instead of widening it. */
+.wg-badge,
+.wg-statgrid > div,
+.wg-set-row,
+.wg-set-row span,
+.wg-set-row b,
+.wg-badges > *,
+.wg-modal-title,
+.wg-cal-grid > * { min-width: 0; }
+.wg-badge-name,
+.wg-badge-detail,
+.wg-set-row span,
+.wg-modal-title,
+.wg-lb-noname { overflow-wrap: anywhere; }
+.wg-icons .wg-icon { min-width: 0; }
