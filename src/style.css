@@ -958,3 +958,5 @@ body.wg-day-page .file-card { --ds-page: #F1E4CC; --ds-ink: #2B1512; --ds-ink-2:
 }
 .wg-modal-card .wg-icon:active,
 .wg-sheet .wg-icon:active { background: rgba(245,218,191,0.3); }
+.wg-set-row.is-done { background: rgba(245,218,191,0.14); border-style: solid; }
+.wg-install-inline { margin-top: 8px; }
