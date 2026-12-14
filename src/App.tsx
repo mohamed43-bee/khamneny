@@ -760,27 +760,62 @@ function useBeeper(muted: boolean) {
         return ctxRef.current;
     }, []);
 
+    // Mobile browsers only let audio start from a gesture. The first tap opens the
+    // audio context for good, so the win sound a few seconds later is allowed.
+    useEffect(() => {
+        const unlock = () => {
+            const ctx = context();
+            if (!ctx) return;
+            if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
+            try {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                gain.gain.value = 0.0001;
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.02);
+            } catch {
+                /* nothing to unlock */
+            }
+        };
+        window.addEventListener('pointerdown', unlock, { once: true });
+        window.addEventListener('keydown', unlock, { once: true });
+        window.addEventListener('touchstart', unlock, { once: true });
+        return () => {
+            window.removeEventListener('pointerdown', unlock);
+            window.removeEventListener('keydown', unlock);
+            window.removeEventListener('touchstart', unlock);
+        };
+    }, [context]);
+
     return useCallback(
         (notes: { hz: number; at: number; length: number }[], wave: OscillatorType = 'sine', volume = 0.07) => {
             if (muted) return;
             const ctx = context();
             if (!ctx) return;
-            if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
-            const base = ctx.currentTime;
-            notes.forEach(({ hz, at, length }) => {
-                const osc = ctx.createOscillator();
-                const gain = ctx.createGain();
-                osc.type = wave;
-                osc.frequency.value = hz;
-                const start = base + at;
-                gain.gain.setValueAtTime(0.0001, start);
-                gain.gain.exponentialRampToValueAtTime(volume, start + Math.min(0.004, length / 3));
-                gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
-                osc.connect(gain);
-                gain.connect(ctx.destination);
-                osc.start(start);
-                osc.stop(start + length + 0.03);
-            });
+            const play = () => {
+                const base = ctx.currentTime;
+                notes.forEach(({ hz, at, length }) => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = wave;
+                    osc.frequency.value = hz;
+                    const start = base + at;
+                    gain.gain.setValueAtTime(0.0001, start);
+                    gain.gain.exponentialRampToValueAtTime(volume, start + Math.min(0.004, length / 3));
+                    gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(start);
+                    osc.stop(start + length + 0.03);
+                });
+            };
+            if (ctx.state === 'suspended') {
+                void ctx.resume().then(play).catch(() => undefined);
+                return;
+            }
+            play();
         },
         [context, muted],
     );
@@ -1037,10 +1072,11 @@ function Confetti() {
     } catch {
         reduced = false;
     }
-    if (reduced) return null;
+    // A phone with animations turned off still gets the celebration: the strips
+    // fade in place instead of falling.
     const colours = ['#4C9D68', '#B98B1D', '#F5DABF', '#6C151E'];
     return (
-        <div className="wg-confetti" aria-hidden="true">
+        <div className={reduced ? 'wg-confetti is-still' : 'wg-confetti'} aria-hidden="true">
             {Array.from({ length: 18 }, (_, index) => (
                 <span
                     key={index}
@@ -1381,6 +1417,16 @@ export function App() {
         writeProfile({ ...me, coins: me.coins > 40 ? 40 : me.coins, eco: 1 });
     }, [savedProfile, me, writeProfile]);
 
+    // The college is written to the player row once per load, so a college picked
+    // before the first round still lands on the board.
+    const collegeSynced = useRef(false);
+    useEffect(() => {
+        if (collegeSynced.current || TEST_MODE) return;
+        if (!me.pid || !me.college) return;
+        collegeSynced.current = true;
+        pushCollege(me.pid, me.college).catch(() => undefined);
+    }, [me.pid, me.college]);
+
     // A saved name comes back from the cookie when the profile lost it, and a
     // profile that already has a name seeds the cookie on the first load after
     // this update, so the fallback exists before it is ever needed.
@@ -1719,6 +1765,8 @@ export function App() {
                 })
                     .then((result) => {
                         if (result === 'saved' && secs) pushScoreTime(pid, today, secs).catch(() => undefined);
+                        // The college lives on the player row, so it goes up with the result.
+                        if (result === 'saved' && me.college) pushCollege(pid, me.college).catch(() => undefined);
                         if (result === 'failed') {
                             say('النتيجة محفوظة على الجهاز، بس مش قادر أوصلها للسيرفر دلوقتي.', 'bad');
                         }
@@ -2476,6 +2524,7 @@ export function App() {
                                                     <span className="wg-lb-rank">{row.pos}</span>
                                                     <span className="wg-lb-who">
                                                         <b>{row.is_me ? 'إنت' : row.name}</b>
+                                                        {row.college ? <span className="wg-lb-college">{row.college}</span> : null}
                                                         <em>{row.secs ? `${row.secs}ث` : 'من غير وقت'}</em>
                                                     </span>
                                                 </li>
@@ -2743,4 +2792,4 @@ export function App() {
             </div>
         </FileCard>
     );
-}
+                      }
