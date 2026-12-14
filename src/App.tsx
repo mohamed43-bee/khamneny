@@ -1235,11 +1235,10 @@ export function App() {
     // dismissal holds for the rest of that visit: it never re-opens on its own
     // inside one page load.
     const nameDismissed = useRef(false);
-    // The first-win offer, once per device; after it is opened or dismissed only the line stays.
-    const [installTip, setInstallTip] = useState(false);
+    // The install row on the results screen, the same on a win and on a loss.
+    const [installRow, setInstallRow] = useState(true);
     const openInstall = () => {
         markInstallSeen();
-        setInstallTip(false);
         setModal('install');
     };
     const [lbTab, setLbTab] = useState<'all' | 'colleges'>('all');
@@ -1622,11 +1621,6 @@ export function App() {
             // Seconds from the board being ready to the winning guess: the tie-break
             // for today's list. A missing start time leaves the time unrecorded.
             const secs = won && startRef.current ? Math.max(1, Math.round((Date.now() - startRef.current) / 1000)) : null;
-            // First win ever on this device: offer the install once, then never again.
-            if (won && !TEST_MODE && !installSeen()) {
-                markInstallSeen();
-                setInstallTip(true);
-            }
             const nextHistory = { ...(me.history || {}), [today]: { won, guesses: attempts } };
             const boardName = (me.name || '').trim().slice(0, 14);
             // No name, no row: the result waits on the device until he picks one.
@@ -1678,7 +1672,6 @@ export function App() {
                 }, 1200);
             } else {
                 beep(LOSS);
-                say(`الإجابة كانت ${answerDisplay}`, 'bad');
             }
         },
         [answerDisplay, beep, me, writeProfile, writeProgress, say, state.hinted, today],
@@ -2120,11 +2113,7 @@ export function App() {
                                 </button>
                             ) : null}
                         </div>
-                        {installTip ? (
-                            <InstallTip onOpen={openInstall} onDismiss={() => setInstallTip(false)} />
-                        ) : (
-                            <InstallLine onClick={openInstall} />
-                        )}
+                        {installRow ? <InstallTip onOpen={openInstall} onDismiss={() => setInstallRow(false)} /> : null}
                         <p className="wg-end-next">
                             الكلمة الجاية مع الفجر · باقي <bdi>{clockText(secondsLeft)}</bdi>
                         </p>
@@ -2686,4 +2675,4 @@ export function App() {
             </div>
         </FileCard>
     );
-                                    }
+}
