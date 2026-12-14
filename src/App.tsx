@@ -1391,6 +1391,8 @@ export function App() {
     // Second and last name ask: once, on the end screen of the first finished round.
     const [deleteStep, setDeleteStep] = useState(0);
     const [collegeOpen, setCollegeOpen] = useState(false);
+    const [installOpen, setInstallOpen] = useState(false);
+    const [installed, setInstalled] = useState(false);
     // Nothing is scored until today's word has come back from the server.
     const [wordState, setWordState] = useState<'loading' | 'ok' | 'missing' | 'error'>('loading');
     const wordFails = useRef(0);
@@ -2057,6 +2059,19 @@ export function App() {
     const myBest = (myAllIndex >= 0 && boardAll ? boardAll[myAllIndex].best_streak : 0) || me.best || 0;
     const myLevel = useMemo(() => levelOfXp(xpOf(me.history)), [me.history]);
     const isDay = me.theme === 'day';
+
+    // «حسابي» always has a way to install the game, and it says so plainly once
+    // it is already on the home screen.
+    useEffect(() => {
+        const mq = typeof window.matchMedia === 'function' ? window.matchMedia('(display-mode: standalone)') : null;
+        const check = () => {
+            const standalone = Boolean(mq && mq.matches) || (navigator as unknown as { standalone?: boolean }).standalone === true;
+            setInstalled(standalone);
+        };
+        check();
+        mq?.addEventListener?.('change', check);
+        return () => mq?.removeEventListener?.('change', check);
+    }, []);
 
     // The look is his choice, so the page behind the board follows it too.
     useEffect(() => {
@@ -2811,6 +2826,29 @@ export function App() {
                                     </button>
                                 </div>
 
+                                <p className="wg-modal-sub">اللعبة على شاشتك</p>
+                                {installed ? (
+                                    <div className="wg-set-row is-done">
+                                        <span>اللعبة متثبتة على جهازك</span>
+                                        <b>تم ✓</b>
+                                    </div>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        className="wg-set-row"
+                                        aria-expanded={installOpen}
+                                        onClick={() => setInstallOpen((open) => !open)}
+                                    >
+                                        <span>ثبت اللعبة على شاشتك</span>
+                                        <b>{installOpen ? 'إخفاء' : '٣ خطوات'}</b>
+                                    </button>
+                                )}
+                                {!installed && installOpen ? (
+                                    <div className="wg-install-inline">
+                                        <InstallGuide />
+                                    </div>
+                                ) : null}
+
                                 <p className="wg-modal-sub">طريقة اللعب</p>
                                 <p className="wg-modal-p">خمّن كلمة من ٥ حروف في ٦ محاولات.</p>
                                 <p className="wg-modal-p">
@@ -2963,4 +3001,4 @@ export function App() {
             </div>
         </FileCard>
     );
-                                }
+        }
