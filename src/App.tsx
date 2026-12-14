@@ -251,7 +251,7 @@ function FireScore({
                 style={{ filter: glow, overflow: 'visible' }}
             >
                 <path d={FLAME_PATH[step.shape]} fill="currentColor" />
-                <path d={FLAME_CORE[step.shape]} fill="#6C151E" opacity={n >= 10 ? 0.22 : 0.34} />
+                <path d={FLAME_CORE[step.shape]} fill="#0F3D3A" opacity={n >= 10 ? 0.22 : 0.34} />
             </svg>
             <b style={{ fontSize: `${numPx ?? Math.max(10, Math.round(height * 0.6))}px` }}>{n}</b>
             {showTitle && title ? <em style={{ fontSize: `${Math.max(9, Math.round(height * 0.26))}px` }}>{title}</em> : null}
@@ -1105,7 +1105,7 @@ function Confetti() {
     }
     // A phone with animations turned off still gets the celebration: the strips
     // fade in place instead of falling.
-    const colours = ['#4C9D68', '#B98B1D', '#F5DABF', '#6C151E'];
+    const colours = ['#4C9D68', '#B98B1D', '#F5DABF', '#0F3D3A'];
     return (
         <div className={reduced ? 'wg-confetti is-still' : 'wg-confetti'} aria-hidden="true">
             {Array.from({ length: 18 }, (_, index) => (
@@ -1303,9 +1303,9 @@ function InstallGuide() {
                             <rect x="5" y="2" width="54" height="12" rx="4" />
                             <rect x="5" y="16" width="54" height="12" rx="4" fill="#F5DABF" stroke="#F5DABF" />
                             <rect x="5" y="30" width="54" height="12" rx="4" />
-                            <rect x="10" y="20" width="4" height="4" rx="1" fill="#6C151E" stroke="none" />
-                            <path d="M12 19.4v5.2M9.4 22h5.2" stroke="#6C151E" strokeWidth="1.2" />
-                            <path d="M20 22h26" stroke="#6C151E" strokeWidth="1.6" />
+                            <rect x="10" y="20" width="4" height="4" rx="1" fill="#0F3D3A" stroke="none" />
+                            <path d="M12 19.4v5.2M9.4 22h5.2" stroke="#0F3D3A" strokeWidth="1.2" />
+                            <path d="M20 22h26" stroke="#0F3D3A" strokeWidth="1.6" />
                             <path d="M11 8h22M11 36h22" stroke="rgba(245,218,191,0.38)" />
                         </svg>
                     </span>
@@ -2998,4 +2998,4 @@ export function App() {
             </div>
         </FileCard>
     );
-            }
+                    }
