@@ -933,3 +933,4 @@ body.wg-day-page .file-card { --ds-page: #F1E4CC; --ds-ink: #2B1512; --ds-ink-2:
 .wg.is-day .wg-error { color: #8E1F2A; }
 .wg.is-day .wg-pill { border-color: rgba(43,21,18,0.45); color: #2B1512; }
 .wg-college-pop { margin-top: 7px; }
+.wg-admin-link { width: 100%; margin-top: 10px; min-height: 34px; border: 0; background: transparent; color: #B9977E; font: inherit; font-size: 11.5px; font-weight: 700; text-decoration: underline; }
