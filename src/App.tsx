@@ -2612,6 +2612,19 @@ export function App() {
                                     </p>
                                 ) : null}
 
+                                <p className="wg-modal-sub">الشارات</p>
+                                <div className="wg-badges">
+                                    {badges.map((badge) => (
+                                        <div key={badge.name} className={`wg-badge${badge.done ? ' is-done' : ''}`}>
+                                            <span className="wg-badge-icon" aria-hidden="true">
+                                                <BadgeIcon name={badge.name} off={!badge.done} />
+                                            </span>
+                                            <span className="wg-badge-name">{badge.name}</span>
+                                            <span className="wg-badge-detail">{badge.detail}</span>
+                                        </div>
+                                    ))}
+                                </div>
+
                                 <p className="wg-modal-sub">التقويم</p>
                                 <MonthCalendar
                                     today={today}
@@ -2818,6 +2831,9 @@ export function App() {
                                         </button>
                                     </div>
                                 )}
+                                <button type="button" className="wg-admin-link" onClick={() => setAdminOpen(true)}>
+                                    لوحة الأدمن
+                                </button>
                             </>
                         ) : null}
                     </ModalCard>
@@ -2934,4 +2950,4 @@ export function App() {
             </div>
         </FileCard>
     );
-    }
+                                }
