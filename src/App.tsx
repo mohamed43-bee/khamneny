@@ -2153,6 +2153,14 @@ export function App() {
                         </svg>
                         <span>تلميح</span>
                     </button>
+                    <button type="button" className="wg-icon" onClick={() => setModal('help')} aria-label="طريقة اللعب">
+                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                            <circle cx="12" cy="12" r="9" />
+                            <path d="M9.6 9.2a2.5 2.5 0 1 1 3.3 2.4c-.7.3-1.1.9-1.1 1.6v.4" />
+                            <circle cx="11.8" cy="16.6" r="1" fill="currentColor" stroke="none" />
+                        </svg>
+                        <span>طريقة اللعب</span>
+                    </button>
                     <button type="button" ref={shopButton} className="wg-icon" aria-label="المتجر" onClick={() => {
                         setShopMessage('');
                         setModal('shop');
@@ -2849,17 +2857,6 @@ export function App() {
                                     </div>
                                 ) : null}
 
-                                <p className="wg-modal-sub">طريقة اللعب</p>
-                                <p className="wg-modal-p">خمّن كلمة من ٥ حروف في ٦ محاولات.</p>
-                                <p className="wg-modal-p">
-                                    بعد ما تضغط تحقق، لو الحرف بقى أخضر يبقى في الكلمة وفي مكانه، أصفر يبقى في الكلمة
-                                    بس مكان تاني، رمادي يبقى مش في الكلمة خالص.
-                                </p>
-                                <p className="wg-modal-note">
-                                    الهمزات (أ إ آ) بتتحسب ألف، والهمزة على نبرة (ئ) بتتحسب ي، والتاء المربوطة (ة)
-                                    بتتحسب ه، والألف المقصورة (ى) بتتحسب ي، والتشكيل بيتشال.
-                                </p>
-
                                 <p className="wg-modal-sub">بياناتي</p>
                                 {deleteStep === 0 ? (
                                     <button type="button" className="wg-danger" onClick={() => setDeleteStep(1)}>
@@ -3001,4 +2998,4 @@ export function App() {
             </div>
         </FileCard>
     );
-        }
+                        }
