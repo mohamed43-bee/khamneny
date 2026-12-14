@@ -415,6 +415,25 @@ async function loadDayOverride(day: string): Promise<WordLookup> {
     }
 }
 
+// A day with no word yet is filled by the database: it picks one, stores it, and
+// returns the same word to everyone who asks that day.
+async function pickDayWord(day: string): Promise<WordLookup> {
+    if (!SCORES_API.url || !SCORES_API.key) return { state: 'missing' };
+    try {
+        const res = await fetchWithTimeout(`${SCORES_API.url}/rest/v1/rpc/pick_day_word`, {
+            method: 'POST',
+            headers: rpcHeaders(),
+            body: JSON.stringify({ p_day: day }),
+        });
+        if (!res.ok) return { state: 'missing' };
+        const raw = (await res.json()) as string | null;
+        const word = (raw || '').trim();
+        return word ? { state: 'word', word } : { state: 'missing' };
+    } catch {
+        return { state: 'missing' };
+    }
+}
+
 // One entry per device per day: the database decides whether to count it.
 async function postEntry(day: string, device: string, won: boolean): Promise<void> {
     if (!SCORES_API.url || !SCORES_API.key) return;
@@ -1512,6 +1531,7 @@ export function App() {
             setWordState('error');
         };
         loadDayOverride(today)
+            .then((found) => (found.state === 'missing' ? pickDayWord(today) : found))
             .then((found) => {
                 if (!alive) return;
                 if (found.state === 'word') {
@@ -2792,4 +2812,4 @@ export function App() {
             </div>
         </FileCard>
     );
-                      }
+}
