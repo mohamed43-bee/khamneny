@@ -1505,7 +1505,7 @@ export function App() {
         if (dictReady) return;
         const script = document.createElement('script');
         // index.html names the dictionary file, so a renamed build still loads it.
-        script.src = (window as any).__KELMA_DICT__ || 'dict.js';
+        script.src = (window as any).__KELMA_DICT__ || 'dict2.js';
         script.async = true;
         script.onload = () => setDictReady(acceptedReady());
         script.onerror = () => setToast({ id: Date.now(), text: 'مش قادر أحمّل قايمة الكلمات. اعمل تحديث للصفحة.', tone: 'bad' });
@@ -2998,4 +2998,4 @@ export function App() {
             </div>
         </FileCard>
     );
-                        }
+            }
