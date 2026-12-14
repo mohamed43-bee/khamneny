@@ -1121,6 +1121,60 @@ function markInstallSeen(): void {
     }
 }
 
+// The name is the one thing a player should never type twice on the same device.
+// localStorage can be cleared by a browser clean-up or an eviction, so the name
+// and the device id are mirrored in a cookie and read back from it.
+const NAME_COOKIE = 'kelma_name';
+const PID_COOKIE = 'kelma_pid';
+
+function readCookie(key: string): string {
+    try {
+        const hit = document.cookie.split('; ').find((row) => row.startsWith(key + '='));
+        return hit ? decodeURIComponent(hit.slice(key.length + 1)) : '';
+    } catch {
+        return '';
+    }
+}
+
+function writeCookie(key: string, value: string): void {
+    if (!value) return;
+    try {
+        document.cookie = `${key}=${encodeURIComponent(value)}; path=/; max-age=${60 * 60 * 24 * 730}; SameSite=Lax`;
+    } catch {
+        /* cookies blocked: localStorage is still the main store */
+    }
+}
+
+// The one-time intro is remembered in both stores too, so a wiped localStorage
+// does not replay it for someone who has played before.
+const INTRO_KEY = 'kelma-intro-seen';
+const INTRO_COOKIE = 'kelma_intro';
+
+function introSeen(): boolean {
+    try {
+        if (localStorage.getItem(INTRO_KEY)) return true;
+    } catch {
+        /* storage blocked */
+    }
+    return readCookie(INTRO_COOKIE) === '1';
+}
+
+function markIntroSeen(): void {
+    try {
+        localStorage.setItem(INTRO_KEY, '1');
+    } catch {
+        /* storage blocked */
+    }
+    writeCookie(INTRO_COOKIE, '1');
+}
+
+// Called on every profile write: an empty name never overwrites a saved one.
+function rememberName(name: string, pid?: string): void {
+    const clean = (name || '').trim().slice(0, 14);
+    if (clean) writeCookie(NAME_COOKIE, clean);
+    if (pid) writeCookie(PID_COOKIE, pid);
+}
+
 // The permanent line: the same words on the results screen and inside طريقة اللعب.
 function InstallLine({ onClick }: { onClick: () => void }) {
     return (
@@ -1303,6 +1357,7 @@ export function App() {
     );
     const writeProfile = useCallback(
         (next: Profile) => {
+            rememberName(next.name, next.pid);
             if (TEST_MODE) setTestProfile(next);
             else setSavedProfile(next);
         },
@@ -1326,6 +1381,17 @@ export function App() {
         writeProfile({ ...me, coins: me.coins > 40 ? 40 : me.coins, eco: 1 });
     }, [savedProfile, me, writeProfile]);
 
+    // A saved name comes back from the cookie when the profile lost it.
+    const nameRestored = useRef(false);
+    useEffect(() => {
+        if (nameRestored.current) return;
+        nameRestored.current = true;
+        if (me.name) return;
+        const fromCookie = readCookie(NAME_COOKIE);
+        if (!fromCookie) return;
+        writeProfile({ ...me, name: fromCookie, pid: me.pid || readCookie(PID_COOKIE) });
+    }, [me, writeProfile]);
+
     // First visit on a device: show «إزاي تلعب» once, then remember it.
     // Two asks at most: the first before a round, the second on the first end screen.
     useEffect(() => {
@@ -1340,16 +1406,12 @@ export function App() {
     }, [me.name, state.status]);
 
     useEffect(() => {
-        try {
-            if (!localStorage.getItem('kelma-intro-seen')) {
-                localStorage.setItem('kelma-intro-seen', '1');
-                setModal('intro');
-                return;
-            }
-            if (!me.name && !nameDismissed.current) setModal('name');
-        } catch {
-            /* storage blocked: leave the game as it is */
+        if (!introSeen()) {
+            markIntroSeen();
+            setModal('intro');
+            return;
         }
+        if (!me.name && !readCookie(NAME_COOKIE) && !nameDismissed.current) setModal('name');
     }, []);
 
     // Roll the day over at Cairo Fajr.
@@ -2343,6 +2405,7 @@ export function App() {
                                         onChange={(event) => setNameDraft(event.target.value)}
                                         onBlur={() => {
                                             const name = nameDraft.trim().slice(0, 14);
+                                            if (!name && me.name) return;
                                             const next = { ...me, name, pending: name ? undefined : me.pending };
                                             writeProfile(next);
                                             if (!TEST_MODE && me.pid && name && name !== me.name) {
