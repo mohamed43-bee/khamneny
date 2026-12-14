@@ -829,3 +829,13 @@ body { color: #F5DABF; }
     .wg-lock-msg { font-size: 13.5px; }
     .wg-lock-btn { min-width: 160px; height: 42px; font-size: 14px; }
 }
+
+/* Confetti for phones with animations turned off: it fades instead of falling. */
+.wg-confetti.is-still span { animation: wg-still 1.3s ease forwards; }
+@keyframes wg-still {
+    0% { opacity: 0; transform: none; }
+    20% { opacity: 1; }
+    100% { opacity: 0; transform: none; }
+}
+/* The college under a player's name on the board. */
+.wg-lb-college { display: block; font-size: 10px; font-weight: 600; color: #C9A78E; margin-top: 1px; }
