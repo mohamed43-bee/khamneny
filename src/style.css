@@ -355,7 +355,7 @@ body { background: #6C151E; }
 
 /* Phone keyboard: the three phone rows and a separate wide submit.
    Sized so the board, the three rows and the submit fit one 360x640 phone screen. */
-.wg-icons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; padding: 2px 0 0; width: 100%; }
+.wg-icons { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 2px 0 0; width: 100%; }
 .wg-icons .wg-icon { width: 100%; min-height: 46px; height: auto; display: grid; grid-template-rows: 24px auto; place-items: center; gap: 2px; padding: 2px 0; }
 .wg-icons .wg-icon svg { width: 23px; height: 23px; }
 .wg-icons .wg-icon span { font-size: 9.5px; font-weight: 700; line-height: 1.1; color: #F5DABF; white-space: nowrap; }
