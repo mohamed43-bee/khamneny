@@ -914,7 +914,7 @@ body.wg-day-page, body.wg-day-page #root { background: #F1E4CC; }
 body.wg-day-page .file-card { --ds-page: #F1E4CC; --ds-ink: #2B1512; --ds-ink-2: #5C3A2E; --ds-hairline: rgba(43,21,18,0.22); --ds-teal: #2B1512; background: #F1E4CC; color: #2B1512; }
 
 .wg.is-day { --wg-line: rgba(43,21,18,0.24); --wg-line-live: rgba(43,21,18,0.5); --wg-ink: #2B1512; --wg-ink-2: #5C3A2E; color: #2B1512; }
-.wg.is-day .wg-icon { color: #2B1512; }
+.wg.is-day .wg-icons .wg-icon { color: #2B1512; }
 .wg.is-day .wg-icon span { color: #2B1512; }
 .wg.is-day .wg-hud { color: #5C3A2E; }
 .wg.is-day .wg-coins-btn { border-color: rgba(43,21,18,0.4); background: #FFFBF2; color: #2B1512; }
@@ -934,3 +934,27 @@ body.wg-day-page .file-card { --ds-page: #F1E4CC; --ds-ink: #2B1512; --ds-ink-2:
 .wg.is-day .wg-pill { border-color: rgba(43,21,18,0.45); color: #2B1512; }
 .wg-college-pop { margin-top: 7px; }
 .wg-admin-link { width: 100%; margin-top: 10px; min-height: 34px; border: 0; background: transparent; color: #B9977E; font: inherit; font-size: 11.5px; font-weight: 700; text-decoration: underline; }
+
+/* Panels keep the night palette in day mode, so a control sitting on the dark
+   card never inherits the day ink and disappears. */
+.wg-modal, .wg-modal-card, .wg-sheet {
+    --wg-ink: #F5DABF;
+    --wg-ink-2: #E0BC9E;
+    --wg-line: rgba(245,218,191,0.28);
+    --wg-line-live: rgba(245,218,191,0.45);
+    --wg-key: #0F3D3A;
+}
+.wg-modal-card .wg-icon,
+.wg-sheet .wg-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    border: 1px solid rgba(245,218,191,0.42);
+    background: rgba(245,218,191,0.16);
+    color: #F5DABF;
+    font-size: 15px;
+    font-weight: 800;
+    line-height: 1;
+}
+.wg-modal-card .wg-icon:active,
+.wg-sheet .wg-icon:active { background: rgba(245,218,191,0.3); }
