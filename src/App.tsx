@@ -67,6 +67,9 @@ type Profile = {
     college: string;
     pid: string;
     history: Record<string, DayRecord>;
+    // Device-only switches: haptics, and the look he picked for the board.
+    vib?: boolean;
+    theme?: 'night' | 'day';
     // A round that ended before the player picked a name waits here, off the
     // board, and goes up the moment the name is written.
     pending?: { day: string; streak: number; guesses: number; secs?: number | null };
@@ -509,6 +512,15 @@ type TodayRow = {
     is_me: boolean;
 };
 type CollegeRow = { college: string; players: number; points: number };
+
+// The phone buzzes on a tap when he left the switch on. Nothing else uses it.
+function vibrate(pattern: number | number[]): void {
+    try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(pattern);
+    } catch {
+        /* haptics blocked */
+    }
+}
 
 function rpcHeaders(): Record<string, string> {
     return { apikey: SCORES_API.key, Authorization: `Bearer ${SCORES_API.key}`, 'Content-Type': 'application/json' };
@@ -1377,7 +1389,8 @@ export function App() {
     const [adminState, setAdminState] = useState<'idle' | 'busy' | 'bad'>('idle');
     const [wordOverride, setWordOverride] = useState('');
     // Second and last name ask: once, on the end screen of the first finished round.
-    const [endNameAsk, setEndNameAsk] = useState(false);
+    const [deleteStep, setDeleteStep] = useState(0);
+    const [collegeOpen, setCollegeOpen] = useState(false);
     // Nothing is scored until today's word has come back from the server.
     const [wordState, setWordState] = useState<'loading' | 'ok' | 'missing' | 'error'>('loading');
     const wordFails = useRef(0);
@@ -1463,25 +1476,12 @@ export function App() {
     }, [me.name, me.pid, me, writeProfile]);
 
     // First visit on a device: show «إزاي تلعب» once, then remember it.
-    // Two asks at most: the first before a round, the second on the first end screen.
-    useEffect(() => {
-        if (me.name || state.status === 'playing') return;
-        try {
-            if (localStorage.getItem('kelma-name-asked2')) return;
-            localStorage.setItem('kelma-name-asked2', '1');
-            setEndNameAsk(true);
-        } catch {
-            /* storage blocked */
-        }
-    }, [me.name, state.status]);
-
     useEffect(() => {
         if (!introSeen()) {
             markIntroSeen();
             setModal('intro');
             return;
         }
-        if (!me.name && !readCookie(NAME_COOKIE) && !nameDismissed.current) setModal('name');
     }, []);
 
     // Roll the day over at Cairo Fajr.
@@ -1656,8 +1656,8 @@ export function App() {
     // The pickers start from whatever the player already saved, and the board's
     // rename box shows the current name instead of opening empty.
     useEffect(() => {
-        if (modal === 'name' || modal === 'settings') setCollegeDraft(me.college || '');
-        if (modal === 'board' || modal === 'name') setNameDraft(me.name || '');
+        if (modal === 'name' || modal === 'settings' || modal === 'account') setCollegeDraft(me.college || '');
+        if (modal === 'board' || modal === 'name' || modal === 'account') setNameDraft(me.name || '');
     }, [modal]);
 
     useEffect(() => {
@@ -1842,6 +1842,41 @@ export function App() {
         [nameDraft, collegeDraft, me, writeProfile, flushPending],
     );
 
+    // The profile is the only place a name is written now.
+    const saveAccount = useCallback(() => {
+        const name = nameDraft.trim().slice(0, 14);
+        if (!name) return;
+        const college = collegeDraft.trim();
+        writeProfile({ ...me, name, college, pending: undefined });
+        if (!TEST_MODE && me.pid) {
+            if (name !== me.name) pushName(me.pid, name).catch(() => undefined);
+            if (college !== me.college) pushCollege(me.pid, college).catch(() => undefined);
+        }
+        flushPending(name);
+    }, [nameDraft, collegeDraft, me, writeProfile, flushPending]);
+
+    // «حذف بياناتي»: his rows on the server go, and this device forgets him.
+    const wipeData = useCallback(() => {
+        const pid = me.pid;
+        try {
+            localStorage.removeItem('klima.profile.v2');
+            localStorage.removeItem('klima.progress.v2');
+            localStorage.removeItem('kelma-name-asked');
+            localStorage.removeItem('kelma-name-asked2');
+        } catch {
+            /* storage blocked */
+        }
+        try {
+            document.cookie = `${NAME_COOKIE}=; path=/; max-age=0`;
+            document.cookie = `${PID_COOKIE}=; path=/; max-age=0`;
+            document.cookie = `${INTRO_COOKIE}=; path=/; max-age=0`;
+        } catch {
+            /* cookies blocked */
+        }
+        if (pid && !TEST_MODE) callBoard<unknown>('delete_my_data', { p_pid: pid }).catch(() => undefined);
+        setTimeout(() => window.location.reload(), 260);
+    }, [me.pid]);
+
     const submit = useCallback(() => {
         if (!playing || !wordLoaded || !dictReady) return;
         beep(SUBMIT, 'triangle', 0.10);
@@ -1849,6 +1884,7 @@ export function App() {
         const word = normalise(draft);
         if (draft.length < WORD_LENGTH) {
             setShake((n) => n + 1);
+            if (me.vib !== false) vibrate([24, 36, 24]);
             setError(`لسه ناقص ${WORD_LENGTH - draft.length} حروف. الكلمة لازم خمسة حروف.`);
             return;
         }
@@ -1876,12 +1912,13 @@ export function App() {
         (insert: string) => {
             if (!playing) return;
             beep(TAP, 'triangle', 0.14);
+            if (me.vib !== false) vibrate(8);
             if (draftRef.current.length + insert.length > WORD_LENGTH) return;
             setError(null);
             draftRef.current += insert;
             setDraft(draftRef.current);
         },
-        [beep, playing],
+        [beep, me.vib, playing],
     );
 
     const newRound = useCallback(() => {
@@ -2019,6 +2056,13 @@ export function App() {
     const myAllRank = myAllIndex >= 0 ? myAllIndex + 1 : null;
     const myBest = (myAllIndex >= 0 && boardAll ? boardAll[myAllIndex].best_streak : 0) || me.best || 0;
     const myLevel = useMemo(() => levelOfXp(xpOf(me.history)), [me.history]);
+    const isDay = me.theme === 'day';
+
+    // The look is his choice, so the page behind the board follows it too.
+    useEffect(() => {
+        document.body.classList.toggle('wg-day-page', isDay);
+        return () => document.body.classList.remove('wg-day-page');
+    }, [isDay]);
 
     const badges = [
         { name: 'أول كلمة', detail: 'حل أول كلمة', done: me.solved >= 1 },
@@ -2051,7 +2095,9 @@ export function App() {
 
     const showEnd = state.status !== 'playing' && !peek && !reveal;
     const modalTitle =
-        modal === 'name'
+        modal === 'account'
+            ? 'حسابي'
+            : modal === 'name'
             ? 'أهلاً بيك'
             : modal === 'help'
             ? 'إزاي تلعب'
@@ -2069,11 +2115,11 @@ export function App() {
 
     return (
         <FileCard lang="ar" dir="rtl">
-            <div className="wg">
+            <div className={`wg${isDay ? ' is-day' : ''}`}>
                 {confetti > 0 ? <Confetti key={confetti} /> : null}
                 <>
                 <div className="wg-icons">
-                    <button type="button" className="wg-icon" onClick={() => setModal('board')} aria-label="المتصدرين">
+                    <button type="button" className="wg-icon" onClick={() => setModal('board')} aria-label="الترتيب">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                             <path d="M8 4h8v4.5a4 4 0 0 1-8 0V4Z" />
                             <path d="M8 5.5H5.5a2.5 2.5 0 0 0 2.5 4" />
@@ -2082,7 +2128,7 @@ export function App() {
                             <path d="M8.5 19.5h7" />
                             <path d="M9.5 16h5l.7 3.5h-6.4L9.5 16Z" />
                         </svg>
-                        <span>ترتيبك</span>
+                        <span>ترتيب</span>
                     </button>
                     <button type="button" className="wg-icon" onClick={() => setModal('hint')} aria-label="تلميح">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -2092,22 +2138,6 @@ export function App() {
                         </svg>
                         <span>تلميح</span>
                     </button>
-                    <button type="button" className="wg-icon" onClick={() => setModal('stats')} aria-label="إحصائيات">
-                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <rect x="4" y="12" width="4" height="8" rx="1.4" />
-                            <rect x="10" y="6" width="4" height="14" rx="1.4" />
-                            <rect x="16" y="9" width="4" height="11" rx="1.4" />
-                        </svg>
-                        <span>إحصائياتك</span>
-                    </button>
-                    <button type="button" className="wg-icon" onClick={() => setModal('help')} aria-label="طريقة اللعب">
-                        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-                            <circle cx="12" cy="12" r="9" />
-                            <path d="M9.6 9.2a2.5 2.5 0 1 1 3.3 2.4c-.7.3-1.1.9-1.1 1.6v.4" />
-                            <circle cx="11.8" cy="16.6" r="1" fill="currentColor" stroke="none" />
-                        </svg>
-                        <span>طريقة اللعب</span>
-                    </button>
                     <button type="button" ref={shopButton} className="wg-icon" aria-label="المتجر" onClick={() => {
                         setShopMessage('');
                         setModal('shop');
@@ -2115,12 +2145,12 @@ export function App() {
                         <ShopIcon name="shop" size={22} />
                         <span>متجر</span>
                     </button>
-                    <button type="button" className="wg-icon" onClick={() => setModal('settings')} aria-label="إعدادات">
+                    <button type="button" className="wg-icon" onClick={() => setModal('account')} aria-label="حسابي">
                         <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <circle cx="12" cy="12" r="3.2" />
-                            <path d="M12 3.2v2.4M12 18.4v2.4M3.2 12h2.4M18.4 12h2.4M5.8 5.8l1.7 1.7M16.5 16.5l1.7 1.7M18.2 5.8l-1.7 1.7M7.5 16.5l-1.7 1.7" />
+                            <circle cx="12" cy="8" r="3.6" />
+                            <path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6" />
                         </svg>
-                        <span>الوضع</span>
+                        <span>حسابي</span>
                     </button>
                 </div>
 
@@ -2192,34 +2222,6 @@ export function App() {
                                 <em>أطول سلسلة</em>
                             </div>
                         </div>
-                        {endNameAsk && !me.name ? (
-                            <div className="wg-end-name is-loss">
-                                <p>لو حابب اسمك يبان في لوحة الشرف، اكتبه هنا.</p>
-                                <div className="wg-end-name-row">
-                                    <input
-                                        value={nameDraft}
-                                        maxLength={14}
-                                        placeholder="اكتب اسمك"
-                                        aria-label="اسمك"
-                                        onChange={(event) => setNameDraft(event.target.value)}
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={() => {
-                                            saveName();
-                                            setEndNameAsk(false);
-                                        }}
-                                        disabled={!nameDraft.trim()}
-                                    >
-                                        احفظ
-                                    </button>
-                                </div>
-                                <button type="button" className="wg-name-skip" onClick={() => setEndNameAsk(false)}>
-                                    بعدين
-                                </button>
-                            </div>
-                        ) : (
-                            <>
                         <p className="wg-end-cap">توزيع محاولاتك</p>
                         <div className="wg-chart" aria-label="توزيع المحاولات">
                             {dist.map((count, index) => (
@@ -2235,8 +2237,7 @@ export function App() {
                                 </div>
                             ))}
                         </div>
-                            </>
-                        )}
+
                         <div className="wg-end-actions">
                             <CopyButton text={shareText} label="شارك نتيجتك" />
                             <button type="button" className="wg-end-secondary" onClick={() => setPeek(true)}>
@@ -2361,10 +2362,7 @@ export function App() {
                                 <button
                                     type="button"
                                     className="wg-name-save wg-intro-go"
-                                    onClick={() => {
-                                        setModal(null);
-                                        if (!me.name && !nameDismissed.current) setTimeout(() => setModal('name'), 200);
-                                    }}
+                                    onClick={() => setModal(null)}
                                 >
                                     يلا نلعب
                                 </button>
@@ -2469,25 +2467,11 @@ export function App() {
                                         الكليات
                                     </button>
                                 </div>
-                                <label className="wg-lb-name">
-                                    <span>اسمك</span>
-                                    <input
-                                        value={nameDraft}
-                                        maxLength={14}
-                                        placeholder={me.name || 'اكتب اسمك'}
-                                        onChange={(event) => setNameDraft(event.target.value)}
-                                        onBlur={() => {
-                                            const name = nameDraft.trim().slice(0, 14);
-                                            if (!name && me.name) return;
-                                            const next = { ...me, name, pending: name ? undefined : me.pending };
-                                            writeProfile(next);
-                                            if (!TEST_MODE && me.pid && name && name !== me.name) {
-                                                pushName(me.pid, name).catch(() => undefined);
-                                            }
-                                            if (name) flushPending(name);
-                                        }}
-                                    />
-                                </label>
+                                {me.name ? null : (
+                                    <button type="button" className="wg-lb-noname" onClick={() => setModal('account')}>
+                                        اسمك مش مكتوب، فمش ظاهر في اللوحة — اكتبه من «حسابي»
+                                    </button>
+                                )}
                                 {lbTab === 'colleges' ? (
                                     boardColleges === null ? (
                                         <p className="wg-modal-note">بجيب ترتيب الكليات…</p>
@@ -2698,6 +2682,144 @@ export function App() {
                                 />
                             </>
                         ) : null}
+
+                        {modal === 'account' ? (
+                            <>
+                                <p className="wg-modal-sub">اسمك وكليتك</p>
+                                <div className="wg-name-row">
+                                    <input
+                                        value={nameDraft}
+                                        maxLength={14}
+                                        placeholder="اكتب اسمك"
+                                        aria-label="اسمك"
+                                        onChange={(event) => setNameDraft(event.target.value)}
+                                    />
+                                    <button
+                                        type="button"
+                                        className="wg-name-save"
+                                        onClick={saveAccount}
+                                        disabled={!nameDraft.trim()}
+                                    >
+                                        احفظ
+                                    </button>
+                                </div>
+                                <button type="button" className="wg-set-row" onClick={() => setCollegeOpen((open) => !open)}>
+                                    <span>كليتك</span>
+                                    <b>{me.college || 'مش محددة'}</b>
+                                </button>
+                                {collegeOpen ? (
+                                    <div className="wg-college-pop">
+                                        <CollegePicker value={collegeDraft} onPick={(next) => {
+                                            setCollegeDraft(next);
+                                            writeProfile({ ...me, college: next });
+                                            if (!TEST_MODE && me.pid) pushCollege(me.pid, next).catch(() => undefined);
+                                        }} />
+                                    </div>
+                                ) : null}
+                                <p className="wg-modal-note">الاسم والكلية بيبانوا في لوحة الشرف، وتقدر تغيّرهم في أي وقت.</p>
+
+                                <p className="wg-modal-sub">إحصائياتي</p>
+                                <div className="wg-statgrid">
+                                    <div>
+                                        <b>{activeStreak}</b>
+                                        <span>سلسلة حالية</span>
+                                    </div>
+                                    <div>
+                                        <b>{me.best || 0}</b>
+                                        <span>أطول سلسلة</span>
+                                    </div>
+                                    <div>
+                                        <b>{myLevel}</b>
+                                        <span>المستوى</span>
+                                    </div>
+                                    <div>
+                                        <b>{me.solved}</b>
+                                        <span>كلمات محلولة</span>
+                                    </div>
+                                    <div>
+                                        <b>{me.coins}</b>
+                                        <span>كوينز</span>
+                                    </div>
+                                </div>
+
+                                <p className="wg-modal-sub">التقويم</p>
+                                <MonthCalendar
+                                    today={today}
+                                    history={me.history || {}}
+                                    offset={calOffset}
+                                    onShift={setCalOffset}
+                                />
+
+                                <p className="wg-modal-sub">الإعدادات</p>
+                                <div className="wg-set-list">
+                                    <button
+                                        type="button"
+                                        className="wg-set-row"
+                                        aria-pressed={Boolean(me.mute)}
+                                        onClick={() => writeProfile({ ...me, mute: !me.mute })}
+                                    >
+                                        <span>الصوت</span>
+                                        <b>{me.mute ? 'مكتوم' : 'شغال'}</b>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="wg-set-row"
+                                        aria-pressed={me.vib !== false}
+                                        onClick={() => {
+                                            const next = me.vib === false;
+                                            writeProfile({ ...me, vib: next });
+                                            if (next) vibrate(20);
+                                        }}
+                                    >
+                                        <span>الاهتزاز</span>
+                                        <b>{me.vib === false ? 'مقفول' : 'شغال'}</b>
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="wg-set-row"
+                                        aria-pressed={isDay}
+                                        onClick={() => writeProfile({ ...me, theme: isDay ? 'night' : 'day' })}
+                                    >
+                                        <span>الوضع</span>
+                                        <b>{isDay ? 'نهاري' : 'ليلي'}</b>
+                                    </button>
+                                </div>
+
+                                <p className="wg-modal-sub">طريقة اللعب</p>
+                                <p className="wg-modal-p">خمّن كلمة من ٥ حروف في ٦ محاولات.</p>
+                                <p className="wg-modal-p">
+                                    بعد ما تضغط تحقق، لو الحرف بقى أخضر يبقى في الكلمة وفي مكانه، أصفر يبقى في الكلمة
+                                    بس مكان تاني، رمادي يبقى مش في الكلمة خالص.
+                                </p>
+                                <p className="wg-modal-note">
+                                    الهمزات (أ إ آ) بتتحسب ألف، والهمزة على نبرة (ئ) بتتحسب ي، والتاء المربوطة (ة)
+                                    بتتحسب ه، والألف المقصورة (ى) بتتحسب ي، والتشكيل بيتشال.
+                                </p>
+
+                                <p className="wg-modal-sub">بياناتي</p>
+                                {deleteStep === 0 ? (
+                                    <button type="button" className="wg-danger" onClick={() => setDeleteStep(1)}>
+                                        حذف بياناتي
+                                    </button>
+                                ) : (
+                                    <div className="wg-danger-box">
+                                        <p>هيتشال اسمك ونتايجك من اللوحة، وكل تقدمك على الجهاز ده. مش هينفع ترجعهم.</p>
+                                        {deleteStep === 1 ? (
+                                            <button type="button" className="wg-danger" onClick={() => setDeleteStep(2)}>
+                                                أيوه، احذف بياناتي
+                                            </button>
+                                        ) : (
+                                            <button type="button" className="wg-danger is-final" onClick={wipeData}>
+                                                تأكيد نهائي — امسح كل حاجة
+                                            </button>
+                                        )}
+                                        <button type="button" className="wg-danger-cancel" onClick={() => setDeleteStep(0)}>
+                                            لا، خلاص
+                                        </button>
+                                    </div>
+                                )}
+                            </>
+                        ) : null}
                     </ModalCard>
                 ) : null}
                 </>
@@ -2812,4 +2934,4 @@ export function App() {
             </div>
         </FileCard>
     );
-}
+    }
