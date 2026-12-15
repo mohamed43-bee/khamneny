@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CopyButton, FileCard, useLocalState } from '@instinct/files';
 import { ANSWERS, DISPLAY, acceptedReady, isAccepted } from './words';
 
@@ -980,32 +981,41 @@ function HelpRow({ index, state }: { index: number; state: Mark }) {
     );
 }
 
+const VIDEO_SEEN_KEY = 'kelma-video-seen';
+
 function HowToPlay({ onInstall, onPlay }: { onInstall: () => void; onPlay?: () => void }) {
+    // The clip opens with the rules, the first time and from the «?» button alike.
+    const [videoOpen, setVideoOpen] = useState(true);
+    const closeVideo = () => {
+        setVideoOpen(false);
+        try {
+            localStorage.setItem(VIDEO_SEEN_KEY, '1');
+        } catch {
+            /* private mode: the clip opens again next visit */
+        }
+    };
     return (
         <div className="wg-help">
-            <p className="wg-help-lead">خمّن الكلمة في ٦ محاولات.</p>
-            <ul className="wg-help-list">
-                <li>كل محاولة لازم تكون كلمة من ٥ حروف</li>
-                <li>لون المربعات بيتغير وبيعرفك لو قربت من الكلمة</li>
-            </ul>
-            {HELP_EXAMPLES.map((example) => (
-                <div className="wg-help-ex" key={example.label}>
-                    <HelpRow index={example.index} state={example.state} />
-                    <p>
-                        <b>{example.label}</b> = {example.text}
-                    </p>
-                </div>
-            ))}
-            <p className="wg-help-note">
-                الهمزات (أ إ آ) بتتحسب ألف، والهمزة على نبرة (ئ) بتتحسب ي، والتاء المربوطة (ة) بتتحسب ه، والألف المقصورة
-                (ى) بتتحسب ي، والتشكيل بيتشال.
-            </p>
+            <button type="button" className="wg-video-btn" onClick={() => setVideoOpen(true)}>
+                <span className="wg-video-play" aria-hidden="true">▶</span>
+                شوف إزاي تلعب
+            </button>
             <InstallLine onClick={onInstall} />
             {onPlay ? (
                 <button type="button" className="wg-name-save wg-intro-go" onClick={onPlay}>
                     يلا نلعب
                 </button>
             ) : null}
+            {videoOpen ? createPortal((
+                <div className="wg-video-wrap" role="dialog" aria-label="شوف إزاي تلعب" onClick={closeVideo}>
+                    <div className="wg-video-card" onClick={(event) => event.stopPropagation()}>
+                        <video className="wg-video" src="./6-how-to-play-2.mp4" poster="./how-to-play-2.jpg" controls playsInline preload="none" />
+                        <button type="button" className="wg-video-close" onClick={closeVideo} aria-label="اقفل">
+                            اقفل ✕
+                        </button>
+                    </div>
+                </div>
+            ), document.body) : null}
         </div>
     );
 }
@@ -1394,6 +1404,14 @@ export function App() {
     const [draft, setDraft] = useState('');
     const draftRef = useRef('');
     const [modal, setModal] = useState<'help' | 'intro' | 'name' | 'stats' | 'hint' | 'settings' | 'shop' | 'board' | 'install' | null>(null);
+    // A player who has never seen the clip lands on it once, the first time the link opens.
+    useEffect(() => {
+        try {
+            if (!localStorage.getItem(VIDEO_SEEN_KEY)) setModal((current) => current ?? 'help');
+        } catch {
+            /* no storage: leave the game as it is */
+        }
+    }, []);
     const [peek, setPeek] = useState(false);
     // On a win the answer under the grid opens for a moment before the results
     // take the screen, so the word is actually seen.
@@ -3097,4 +3115,4 @@ export function App() {
             </div>
         </FileCard>
     );
-}
+            }
