@@ -1290,7 +1290,7 @@ function markIntroSeen(): void {
 
 // Called on every profile write: an empty name never overwrites a saved one.
 function rememberName(name: string, pid?: string): void {
-    const clean = (name || '').trim().slice(0, 14);
+    const clean = (name || '').trim().slice(0, 40);
     if (clean) writeCookie(NAME_COOKIE, clean);
     if (pid) writeCookie(PID_COOKIE, pid);
 }
@@ -1833,7 +1833,7 @@ export function App() {
     const flushPending = useCallback(
         (name: string) => {
             const pending = me.pending;
-            const clean = name.trim().slice(0, 14);
+            const clean = name.trim().slice(0, 40);
             if (TEST_MODE || !me.pid || !pending || !clean || pending.day !== today) return;
             pushScore({
                 id: me.pid,
@@ -1885,7 +1885,7 @@ export function App() {
             // for today's list. A missing start time leaves the time unrecorded.
             const secs = won && startRef.current ? Math.max(1, Math.round((Date.now() - startRef.current) / 1000)) : null;
             const nextHistory = { ...(me.history || {}), [today]: { won, guesses: attempts } };
-            const boardName = (me.name || '').trim().slice(0, 14);
+            const boardName = (me.name || '').trim().slice(0, 40);
             // No name, no row: the result waits on the device until he picks one.
             const pendingRow = won && !boardName ? { day: today, streak: nextStreak, guesses: attempts, secs } : undefined;
             writeProfile({
@@ -1951,7 +1951,7 @@ export function App() {
 
     // Saving the name from the end-screen ask.
     const saveName = useCallback(() => {
-        const name = nameDraft.trim().slice(0, 14);
+        const name = nameDraft.trim().slice(0, 40);
         if (!name) return;
         const next = { ...me, name, pending: undefined };
         writeProfile(next);
@@ -1962,7 +1962,7 @@ export function App() {
     // The one-time name ask, before the first round. Skipping still counts as asked.
     const closeName = useCallback(
         (skip: boolean) => {
-            const name = nameDraft.trim().slice(0, 14);
+            const name = nameDraft.trim().slice(0, 40);
             if (!skip && name) {
                 const college = collegeDraft.trim();
                 const next = { ...me, name, college: collegeToSave(), pending: undefined };
@@ -1981,7 +1981,7 @@ export function App() {
 
     // The profile is the only place a name is written now.
     const saveAccount = useCallback(() => {
-        const name = nameDraft.trim().slice(0, 14);
+        const name = nameDraft.trim().slice(0, 40);
         if (!name) return;
         const college = collegeToSave();
         writeProfile({ ...me, name, college, pending: undefined });
@@ -2546,7 +2546,7 @@ export function App() {
                                 <div className="wg-name-row">
                                     <input
                                         value={nameDraft}
-                                        maxLength={14}
+                                        maxLength={40}
                                         placeholder="اكتب اسمك"
                                         aria-label="اسمك"
                                         onChange={(event) => setNameDraft(event.target.value)}
@@ -2583,11 +2583,13 @@ export function App() {
                                     <span className="wg-lb-who">
                                         <b>
                                             <LevelBadge level={myBoardRow?.level ?? myLevel} />
+                                            <span className="wg-lb-txt" title={myBoardRow?.name || me.name || ''}>
                                             {myBoardRow?.name
                                                 ? myBoardRow.name
                                                 : hasName(me.name)
                                                   ? me.name
                                                   : 'من غير اسم'}
+                                            </span>
                                         </b>
                                         <em style={{ color: fireColor(myBest) }}>{fireTitle(myBest)}</em>
                                     </span>
@@ -2658,7 +2660,7 @@ export function App() {
                                                 <span className="wg-lb-who">
                                                     <b>
                                                         <LevelBadge level={row.level ?? 1} />
-                                                        {row.name}
+                                                        <span className="wg-lb-txt" title={row.name}>{row.name}</span>
                                                     </b>
                                                     {row.college ? <span className="wg-lb-college">{row.college}</span> : null}
                                                     <em>
@@ -2678,7 +2680,7 @@ export function App() {
                                                 <li key={row.id} className={row.is_me ? 'is-me' : undefined}>
                                                     <span className="wg-lb-rank">{row.pos}</span>
                                                     <span className="wg-lb-who">
-                                                        <b>{row.is_me ? 'إنت' : row.name}</b>
+                                                        <b><span className="wg-lb-txt" title={row.name}>{row.is_me ? 'إنت' : row.name}</span></b>
                                                         {row.college ? <span className="wg-lb-college">{row.college}</span> : null}
                                                         <em>{row.secs ? `${row.secs}ث` : 'من غير وقت'}</em>
                                                     </span>
@@ -2853,7 +2855,7 @@ export function App() {
                                 <div className="wg-name-row">
                                     <input
                                         value={nameDraft}
-                                        maxLength={14}
+                                        maxLength={40}
                                         placeholder="اكتب اسمك"
                                         aria-label="اسمك"
                                         onChange={(event) => setNameDraft(event.target.value)}
@@ -3118,4 +3120,4 @@ export function App() {
             </div>
         </FileCard>
     );
-    }
+                                            }
