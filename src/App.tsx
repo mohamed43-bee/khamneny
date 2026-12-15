@@ -1448,6 +1448,9 @@ export function App() {
     // save must not write an empty value over the one already stored.
     const collegeTouched = useRef(false);
     const collegeToSave = () => (collegeTouched.current ? collegeDraft.trim() : me.college || '');
+    // The name/college pushes still in flight: the board waits for them so it
+    // never shows the old name right after a save.
+    const pendingPush = useRef<Promise<unknown> | null>(null);
     const [installOpen, setInstallOpen] = useState(false);
     const [installed, setInstalled] = useState(false);
     // Nothing is scored until today's word has come back from the server.
@@ -1725,6 +1728,8 @@ export function App() {
         setBoardColleges(null);
         (async () => {
             try {
+                // A name just saved must land before the board reads it back.
+                if (pendingPush.current) await pendingPush.current.catch(() => undefined);
                 const [all, todayRows, colleges] = await Promise.all([loadAllTime(), loadToday(today, me.pid), loadColleges(today)]);
                 if (!alive) return;
                 setBoardAll(all);
@@ -1960,23 +1965,40 @@ export function App() {
     }, [nameDraft, me, writeProfile, flushPending]);
 
     // The one-time name ask, before the first round. Skipping still counts as asked.
+    // Closing without saving drops whatever was typed: the fields go back to
+    // what is actually stored, so a discarded edit never looks saved.
+    const syncDrafts = useCallback((name: string, college: string) => {
+        setNameDraft(name);
+        setCollegeDraft(college);
+        collegeTouched.current = false;
+    }, []);
+    const closeModal = useCallback(() => {
+        syncDrafts(me.name || '', me.college || '');
+        setModal(null);
+    }, [me.name, me.college, syncDrafts]);
+
     const closeName = useCallback(
         (skip: boolean) => {
             const name = nameDraft.trim().slice(0, 40);
             if (!skip && name) {
-                const college = collegeDraft.trim();
-                const next = { ...me, name, college: collegeToSave(), pending: undefined };
+                const college = collegeToSave();
+                const next = { ...me, name, college, pending: undefined };
                 writeProfile(next);
                 if (!TEST_MODE && me.pid) {
-                    if (name !== me.name) pushName(me.pid, name).catch(() => undefined);
-                    if (college !== me.college) pushCollege(me.pid, college).catch(() => undefined);
+                    const pushes: Promise<unknown>[] = [];
+                    if (name !== me.name) pushes.push(pushName(me.pid, name).catch(() => undefined));
+                    if (college !== me.college) pushes.push(pushCollege(me.pid, college).catch(() => undefined));
+                    pendingPush.current = pushes.length ? Promise.all(pushes).catch(() => undefined) : null;
                 }
                 flushPending(name);
+                syncDrafts(name, college);
+            } else {
+                syncDrafts(me.name || '', me.college || '');
             }
             nameDismissed.current = true;
             setModal(null);
         },
-        [nameDraft, collegeDraft, me, writeProfile, flushPending],
+        [nameDraft, collegeDraft, me, writeProfile, flushPending, syncDrafts],
     );
 
     // The profile is the only place a name is written now.
@@ -1986,11 +2008,14 @@ export function App() {
         const college = collegeToSave();
         writeProfile({ ...me, name, college, pending: undefined });
         if (!TEST_MODE && me.pid) {
-            if (name !== me.name) pushName(me.pid, name).catch(() => undefined);
-            if (college !== me.college) pushCollege(me.pid, college).catch(() => undefined);
+            const pushes: Promise<unknown>[] = [];
+            if (name !== me.name) pushes.push(pushName(me.pid, name).catch(() => undefined));
+            if (college !== me.college) pushes.push(pushCollege(me.pid, college).catch(() => undefined));
+            pendingPush.current = pushes.length ? Promise.all(pushes).catch(() => undefined) : null;
         }
         flushPending(name);
-    }, [nameDraft, collegeDraft, me, writeProfile, flushPending]);
+        syncDrafts(name, college);
+    }, [nameDraft, collegeDraft, me, writeProfile, flushPending, syncDrafts]);
 
     // «حذف بياناتي»: his rows on the server go, and this device forgets him.
     const wipeData = useCallback(() => {
@@ -2536,7 +2561,7 @@ export function App() {
                 ) : null}
 
                 {modal && modal !== 'shop' && modal !== 'help' && modal !== 'intro' ? (
-                    <ModalCard panel={modal} title={modalTitle} big={modal === 'help' || modal === 'intro'} onClose={() => (modal === 'name' ? closeName(true) : setModal(null))}>
+                    <ModalCard panel={modal} title={modalTitle} big={modal === 'help' || modal === 'intro'} onClose={() => (modal === 'name' ? closeName(true) : closeModal())}>
                         {modal === 'name' ? (
                             <>
                                 <p className="wg-modal-p">
@@ -2551,14 +2576,6 @@ export function App() {
                                         aria-label="اسمك"
                                         onChange={(event) => setNameDraft(event.target.value)}
                                     />
-                                    <button
-                                        type="button"
-                                        className="wg-name-save"
-                                        onClick={() => closeName(false)}
-                                        disabled={!nameDraft.trim()}
-                                    >
-                                        احفظ
-                                    </button>
                                 </div>
                                 <CollegePicker
                                             value={collegeDraft}
@@ -2569,6 +2586,14 @@ export function App() {
                                         />
                                 <button type="button" className="wg-name-skip" onClick={() => closeName(true)}>
                                     بعدين
+                                </button>
+                                <button
+                                    type="button"
+                                    className="wg-name-save is-block"
+                                    onClick={() => closeName(false)}
+                                    disabled={!nameDraft.trim()}
+                                >
+                                    احفظ
                                 </button>
                             </>
                         ) : null}
@@ -2860,29 +2885,30 @@ export function App() {
                                         aria-label="اسمك"
                                         onChange={(event) => setNameDraft(event.target.value)}
                                     />
-                                    <button
-                                        type="button"
-                                        className="wg-name-save"
-                                        onClick={saveAccount}
-                                        disabled={!nameDraft.trim()}
-                                    >
-                                        احفظ
-                                    </button>
                                 </div>
                                 <button type="button" className="wg-set-row" onClick={() => setCollegeOpen((open) => !open)}>
                                     <span>كليتك</span>
-                                    <b>{me.college || 'مش محددة'}</b>
+                                    <b>{collegeDraft || 'مش محددة'}</b>
                                 </button>
                                 {collegeOpen ? (
                                     <div className="wg-college-pop">
                                         <CollegePicker value={collegeDraft} onPick={(next) => {
                                             collegeTouched.current = true;
                                             setCollegeDraft(next);
-                                            writeProfile({ ...me, college: next });
-                                            if (!TEST_MODE && me.pid) pushCollege(me.pid, next).catch(() => undefined);
                                         }} />
                                     </div>
                                 ) : null}
+                                <button
+                                    type="button"
+                                    className="wg-name-save is-block"
+                                    onClick={() => {
+                                        saveAccount();
+                                        setModal(null);
+                                    }}
+                                    disabled={!nameDraft.trim()}
+                                >
+                                    احفظ
+                                </button>
                                 <p className="wg-modal-note">الاسم والكلية بيبانوا في لوحة الشرف، وتقدر تغيّرهم في أي وقت.</p>
 
                                 <p className="wg-modal-sub">إحصائياتي</p>
@@ -3120,4 +3146,4 @@ export function App() {
             </div>
         </FileCard>
     );
-                                            }
+}
