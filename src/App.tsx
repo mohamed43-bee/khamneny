@@ -266,7 +266,7 @@ function LevelBadge({ level }: { level: number }) {
 }
 
 // The share text always ends with the game link.
-const SHARE_LINK = 'https://mohamed43-bee.github.io/kelma/';
+const SHARE_LINK = 'https://mohamed43-bee.github.io/khamneny/';
 
 // Global leaderboard storage. Leave both empty to keep the board on this device only.
 // Supabase project: Project URL and the public anon key (Settings -> API).
@@ -2187,7 +2187,7 @@ export function App() {
         .join('\n');
 
     const shareText = [
-        'كلمة اليوم — لعبة الكلمة العربية',
+        'خمنني — لعبة الكلمة العربية',
         `${today.slice(8, 10)}/${today.slice(5, 7)}`,
         shareRows,
         state.status === 'won' ? `${guesses.length}/${MAX_GUESSES} · ${me.streak} يوم ورا بعض` : `خسرت · ${MAX_GUESSES}/${MAX_GUESSES}`,
@@ -3146,4 +3146,4 @@ export function App() {
             </div>
         </FileCard>
     );
-}
+    }
