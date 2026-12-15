@@ -1406,10 +1406,14 @@ export function App() {
     const [modal, setModal] = useState<'help' | 'intro' | 'name' | 'stats' | 'hint' | 'settings' | 'shop' | 'board' | 'install' | null>(null);
     // A player who has never seen the clip lands on it once, the first time the link opens.
     useEffect(() => {
+        // Opening the clip marks it seen, so it never greets the same player twice.
         try {
-            if (!localStorage.getItem(VIDEO_SEEN_KEY)) setModal((current) => current ?? 'help');
+            if (!localStorage.getItem(VIDEO_SEEN_KEY)) {
+                localStorage.setItem(VIDEO_SEEN_KEY, '1');
+                setModal((current) => current ?? 'help');
+            }
         } catch {
-            /* no storage: leave the game as it is */
+            /* no storage: the clip may open again next visit, the game still works */
         }
     }, []);
     const [peek, setPeek] = useState(false);
@@ -3115,4 +3119,4 @@ export function App() {
             </div>
         </FileCard>
     );
-            }
+              }
