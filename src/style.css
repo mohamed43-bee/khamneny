@@ -990,3 +990,78 @@ html, body { overflow-x: hidden; max-width: 100%; }
 .wg-modal-title,
 .wg-lb-noname { overflow-wrap: anywhere; }
 .wg-icons .wg-icon { min-width: 0; }
+
+/* «شوف إزاي تلعب»: a button in the rules, and the clip it opens in its own layer. */
+.wg-video-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    margin: 10px 0 0;
+    padding: 11px 14px;
+    border: 1px solid rgba(245, 218, 191, 0.45);
+    border-radius: 14px;
+    background: rgba(245, 218, 191, 0.12);
+    color: #F5DABF;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.wg-video-btn:active { transform: scale(0.985); }
+.wg-video-play {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #F5DABF;
+    color: #0A2B27;
+    font-size: 9px;
+    line-height: 1;
+}
+.wg-video-wrap {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+    background: rgba(6, 26, 23, 0.92);
+    backdrop-filter: blur(3px);
+}
+.wg-video-card {
+    position: relative;
+    width: 100%;
+    max-width: 420px;
+    border-radius: 20px;
+    overflow: hidden;
+    background: #0A2B27;
+    border: 1px solid rgba(245, 218, 191, 0.28);
+}
+.wg-video {
+    display: block;
+    width: 100%;
+    max-height: 72vh;
+    aspect-ratio: 9 / 16;
+    object-fit: contain;
+    margin: 0 auto;
+    background: #000;
+}
+.wg-video-close {
+    display: block;
+    width: 100%;
+    padding: 12px 14px;
+    border: none;
+    border-top: 1px solid rgba(245, 218, 191, 0.22);
+    background: #0F3D3A;
+    color: #F5DABF;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+.wg-video-close:active { background: #154B46; }
