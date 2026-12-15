@@ -981,42 +981,34 @@ function HelpRow({ index, state }: { index: number; state: Mark }) {
     );
 }
 
-const VIDEO_SEEN_KEY = 'kelma-video-seen';
-
-function HowToPlay({ onInstall, onPlay }: { onInstall: () => void; onPlay?: () => void }) {
-    // The clip opens with the rules, the first time and from the «?» button alike.
-    const [videoOpen, setVideoOpen] = useState(true);
-    const closeVideo = () => {
-        setVideoOpen(false);
-        try {
-            localStorage.setItem(VIDEO_SEEN_KEY, '1');
-        } catch {
-            /* private mode: the clip opens again next visit */
-        }
-    };
-    return (
-        <div className="wg-help">
-            <button type="button" className="wg-video-btn" onClick={() => setVideoOpen(true)}>
-                <span className="wg-video-play" aria-hidden="true">▶</span>
-                شوف إزاي تلعب
-            </button>
-            <InstallLine onClick={onInstall} />
-            {onPlay ? (
-                <button type="button" className="wg-name-save wg-intro-go" onClick={onPlay}>
-                    يلا نلعب
-                </button>
-            ) : null}
-            {videoOpen ? createPortal((
-                <div className="wg-video-wrap" role="dialog" aria-label="شوف إزاي تلعب" onClick={closeVideo}>
-                    <div className="wg-video-card" onClick={(event) => event.stopPropagation()}>
-                        <video className="wg-video" src="./6-how-to-play-2.mp4" poster="./how-to-play-2.jpg" controls playsInline preload="none" />
-                        <button type="button" className="wg-video-close" onClick={closeVideo} aria-label="اقفل">
-                            اقفل ✕
-                        </button>
-                    </div>
+function VideoOverlay({ onClose }: { onClose: () => void }) {
+    // The clip is the whole how-to-play: it opens on its own and closing it returns to the game.
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') onClose();
+        };
+        document.addEventListener('keydown', onKey);
+        return () => document.removeEventListener('keydown', onKey);
+    }, [onClose]);
+    return createPortal(
+        (
+            <div className="wg-video-wrap" role="dialog" aria-label="شوف إزاي تلعب" onClick={onClose}>
+                <div className="wg-video-card" onClick={(event) => event.stopPropagation()}>
+                    <video
+                        className="wg-video"
+                        src="./6-how-to-play-2.mp4"
+                        poster="./how-to-play-2.jpg"
+                        controls
+                        playsInline
+                        preload="none"
+                    />
+                    <button type="button" className="wg-video-close" onClick={onClose} aria-label="اقفل">
+                        اقفل ✕
+                    </button>
                 </div>
-            ), document.body) : null}
-        </div>
+            </div>
+        ),
+        document.body,
     );
 }
 
@@ -1404,18 +1396,6 @@ export function App() {
     const [draft, setDraft] = useState('');
     const draftRef = useRef('');
     const [modal, setModal] = useState<'help' | 'intro' | 'name' | 'stats' | 'hint' | 'settings' | 'shop' | 'board' | 'install' | null>(null);
-    // A player who has never seen the clip lands on it once, the first time the link opens.
-    useEffect(() => {
-        // Opening the clip marks it seen, so it never greets the same player twice.
-        try {
-            if (!localStorage.getItem(VIDEO_SEEN_KEY)) {
-                localStorage.setItem(VIDEO_SEEN_KEY, '1');
-                setModal((current) => current ?? 'help');
-            }
-        } catch {
-            /* no storage: the clip may open again next visit, the game still works */
-        }
-    }, []);
     const [peek, setPeek] = useState(false);
     // On a win the answer under the grid opens for a moment before the results
     // take the screen, so the word is actually seen.
@@ -2524,18 +2504,18 @@ export function App() {
                     </>
                 )}
 
+                {modal === 'help' || modal === 'intro' ? (
+                    <VideoOverlay onClose={() => setModal(null)} />
+                ) : null}
+
                 {toast ? (
                     <div className={`wg-toast is-${toast.tone}`} role="status" key={toast.id}>
                         {toast.text}
                     </div>
                 ) : null}
 
-                {modal && modal !== 'shop' ? (
+                {modal && modal !== 'shop' && modal !== 'help' && modal !== 'intro' ? (
                     <ModalCard panel={modal} title={modalTitle} big={modal === 'help' || modal === 'intro'} onClose={() => (modal === 'name' ? closeName(true) : setModal(null))}>
-                        {modal === 'intro' ? (
-                            <HowToPlay onInstall={openInstall} onPlay={() => setModal(null)} />
-                        ) : null}
-
                         {modal === 'name' ? (
                             <>
                                 <p className="wg-modal-p">
@@ -2571,8 +2551,6 @@ export function App() {
                                 </button>
                             </>
                         ) : null}
-
-                        {modal === 'help' ? <HowToPlay onInstall={openInstall} /> : null}
 
                         {modal === 'install' ? <InstallGuide /> : null}
 
@@ -3119,4 +3097,4 @@ export function App() {
             </div>
         </FileCard>
     );
-              }
+    }
