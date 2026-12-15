@@ -363,10 +363,11 @@ body { background: #0F3D3A; }
     font-size: 12px;
     font-weight: 600;
 }
-.wg-name-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin: 12px 0 8px; }
+.wg-name-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 12px 0 8px; }
 .wg-name-row input { min-height: 44px; min-width: 0; border-radius: 999px; border: 1px solid rgba(245,218,191,0.30); background: rgba(15,61,58,0.55); color: #F5DABF; font: inherit; font-size: 14px; font-weight: 700; padding: 0 12px; }
 .wg-name-save { min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid #F5DABF; background: #F5DABF; color: #0F3D3A; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
 .wg-name-save:disabled { opacity: 0.45; }
+.wg-name-save.is-block { width: 100%; margin: 10px 0 0; }
 .wg-name-skip { width: 100%; min-height: 44px; border-radius: 999px; border: 1px solid rgba(245,218,191,0.32); background: transparent; color: #E0BC9E; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
 .wg-end-name { width: 100%; max-width: 320px; display: grid; gap: 6px; padding: 7px 10px 8px; border: 1px solid rgba(245,218,191,0.28); border-radius: 12px; background: rgba(245,218,191,0.06); }
 .wg-end-name p { margin: 0; font-size: 12px; font-weight: 700; line-height: 1.55; color: #F5DABF; }
@@ -449,6 +450,9 @@ body { background: #0F3D3A; }
 .wg-lb li { display: grid; grid-template-columns: 14px 1fr auto; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #EBD0B8; background: #0F3D3A; border: 1px solid rgba(245,218,191,0.22); border-radius: 6px; padding: 5px 8px; }
 .wg-lb li.is-me { border-color: #F5DABF; background: #17544E; }
 .wg-lb-who { display: grid; gap: 0; min-width: 0; }
+/* A long name gets an ellipsis inside its row, never a wrapped line. */
+.wg-lb-who b { min-width: 0; }
+.wg-lb-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wg-lb-who b { font-size: 12px; font-weight: 700; color: #F5DABF; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wg-lb-who em { font-style: normal; font-size: 11px; font-weight: 800; color: #F5DABF; }
 .wg-lb-rank { color: #C9A78E; font-variant-numeric: tabular-nums; font-size: 10px; }
