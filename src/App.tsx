@@ -1101,6 +1101,7 @@ const COLLEGES: string[] = [
     'حاسبات',
     'ذكاء اصطناعي',
     'علوم',
+    'علوم أرض',
     'رياضة',
     'تجارة',
     'حقوق',
@@ -1492,6 +1493,8 @@ export function App() {
     const stored: Progress = savedProgress && typeof savedProgress === 'object' ? savedProgress : EMPTY_PROGRESS;
     const state: Progress = stored.date === today ? stored : { ...EMPTY_PROGRESS, date: today };
     const me: Profile = { ...START_PROFILE, ...(savedProfile && typeof savedProfile === 'object' ? savedProfile : {}) };
+    // The name is asked after the clip, then once more on the first finished round.
+    const askedOnEnd = useRef(false);
 
     const beep = useBeeper(Boolean(me.mute));
 
@@ -2243,6 +2246,19 @@ export function App() {
     };
 
     const showEnd = state.status !== 'playing' && !peek && !reveal;
+
+    const askName = () => {
+        if (me.name || readCookie(NAME_COOKIE) || nameDismissed.current) return;
+        setModal((current) => current ?? 'name');
+    };
+
+    // Last chance to get a name on the board: once, on the end screen of a finished round.
+    useEffect(() => {
+        if (!showEnd || me.name || askedOnEnd.current) return;
+        askedOnEnd.current = true;
+        const timer = window.setTimeout(() => setModal((current) => current ?? 'name'), 700);
+        return () => window.clearTimeout(timer);
+    }, [showEnd, me.name]);
     const modalTitle =
         modal === 'account'
             ? 'حسابي'
@@ -2505,7 +2521,12 @@ export function App() {
                 )}
 
                 {modal === 'help' || modal === 'intro' ? (
-                    <VideoOverlay onClose={() => setModal(null)} />
+                    <VideoOverlay
+                        onClose={() => {
+                            setModal(null);
+                            window.setTimeout(() => askName(), 300);
+                        }}
+                    />
                 ) : null}
 
                 {toast ? (
@@ -3097,4 +3118,4 @@ export function App() {
             </div>
         </FileCard>
     );
-                                }
+    }
