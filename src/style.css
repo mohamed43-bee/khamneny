@@ -1069,3 +1069,14 @@ html, body { overflow-x: hidden; max-width: 100%; }
     cursor: pointer;
 }
 .wg-video-close:active { background: #154B46; }
+
+.wg-retry {
+    margin-inline-start: 8px;
+    background: transparent;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    color: inherit;
+    font: inherit;
+    padding: 2px 10px;
+    cursor: pointer;
+}

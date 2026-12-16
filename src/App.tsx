@@ -1460,6 +1460,11 @@ export function App() {
     const wordLoaded = wordState === 'ok' || wordState === 'missing';
     // The guess dictionary is its own file, fetched after the first paint.
     const [dictReady, setDictReady] = useState(() => acceptedReady());
+    // The dictionary may still be on its way: the check button stays live and the
+    // guess waits in a queue instead of costing the player an attempt.
+    const [dictTry, setDictTry] = useState(0);
+    const [dictFailed, setDictFailed] = useState(false);
+    const pendingSubmit = useRef(false);
     const [counter, setCounter] = useState<{ entered: number; solved: number } | null>(null);
 
     // A word set from the admin panel wins over the built-in pick for today.
@@ -1472,7 +1477,7 @@ export function App() {
     const shopButton = useRef<HTMLButtonElement>(null);
     const [error, setError] = useState<string | null>(null);
     const [shake, setShake] = useState(0);
-    const [toast, setToast] = useState<{ id: number; text: string; tone: 'info' | 'win' | 'bad' } | null>(null);
+    const [toast, setToast] = useState<{ id: number; text: string; tone: 'info' | 'win' | 'bad'; ms?: number } | null>(null);
     const [secondsLeft, setSecondsLeft] = useState(() => secondsToNextFajr());
     const [confetti, setConfetti] = useState(0);
 
@@ -1632,14 +1637,19 @@ export function App() {
         // index.html names the dictionary file, so a renamed build still loads it.
         script.src = (window as any).__KELMA_DICT__ || 'dict2.js';
         script.async = true;
-        script.onload = () => setDictReady(acceptedReady());
-        script.onerror = () => setToast({ id: Date.now(), text: 'مش قادر أحمّل قايمة الكلمات. اعمل تحديث للصفحة.', tone: 'bad' });
+        script.onload = () => {
+            const ok = acceptedReady();
+            setDictReady(ok);
+            setDictFailed(!ok);
+        };
+        script.onerror = () => setDictFailed(true);
         document.head.appendChild(script);
         return () => {
             script.onload = null;
             script.onerror = null;
         };
-    }, [dictReady]);
+    }, [dictReady, dictTry]);
+
 
     // Today's word can be overridden from the admin panel; otherwise the built-in pick stands.
     useEffect(() => {
@@ -1795,7 +1805,7 @@ export function App() {
 
     useEffect(() => {
         if (!toast) return;
-        const id = setTimeout(() => setToast(null), 4200);
+        const id = setTimeout(() => setToast(null), toast.ms ?? 4200);
         return () => clearTimeout(id);
     }, [toast]);
 
@@ -2040,7 +2050,7 @@ export function App() {
     }, [me.pid]);
 
     const submit = useCallback(() => {
-        if (!playing || !wordLoaded || !dictReady) return;
+        if (!playing || !wordLoaded) return;
         beep(SUBMIT, 'triangle', 0.10);
         const draft = draftRef.current;
         const word = normalise(draft);
@@ -2048,6 +2058,13 @@ export function App() {
             setShake((n) => n + 1);
             if (me.vib !== false) vibrate([24, 36, 24]);
             setError(`لسه ناقص ${WORD_LENGTH - draft.length} حروف. الكلمة لازم خمسة حروف.`);
+            return;
+        }
+        // The dictionary is still downloading: hold the guess, say so once, and
+        // never charge the attempt or call the word wrong.
+        if (!dictReady) {
+            pendingSubmit.current = true;
+            setToast({ id: Date.now(), text: 'ثانية بنجهز القاموس...', tone: 'info', ms: 2500 });
             return;
         }
         if (!isAccepted(word)) {
@@ -2068,7 +2085,13 @@ export function App() {
             return;
         }
         writeProgress({ ...state, date: today, guesses: next });
-    }, [answer, beep, finish, guesses, playing, writeProgress, state, today]);
+    }, [answer, beep, dictReady, finish, guesses, playing, writeProgress, state, today]);
+    // A guess queued while the dictionary was loading runs the moment it lands.
+    useEffect(() => {
+        if (!dictReady || !pendingSubmit.current) return;
+        pendingSubmit.current = false;
+        if (draftRef.current.length >= WORD_LENGTH) submit();
+    }, [dictReady, submit]);
 
     const typeLetter = useCallback(
         (insert: string) => {
@@ -2507,7 +2530,7 @@ export function App() {
                                                 type="button"
                                                 className="wg-key is-action is-wide"
                                                 onClick={submit}
-                                                disabled={!wordLoaded || !dictReady}
+                                                disabled={!wordLoaded}
                                             >
                                                 تحقق
                                             </button>
@@ -2557,6 +2580,22 @@ export function App() {
                 {toast ? (
                     <div className={`wg-toast is-${toast.tone}`} role="status" key={toast.id}>
                         {toast.text}
+                    </div>
+                ) : null}
+
+                {dictFailed && !dictReady ? (
+                    <div className="wg-toast is-bad" role="status">
+                        مش قادر أحمّل قايمة الكلمات.
+                        <button
+                            type="button"
+                            className="wg-retry"
+                            onClick={() => {
+                                setDictFailed(false);
+                                setDictTry((n) => n + 1);
+                            }}
+                        >
+                            جرّب تاني
+                        </button>
                     </div>
                 ) : null}
 
