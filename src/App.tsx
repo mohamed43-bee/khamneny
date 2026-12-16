@@ -1528,6 +1528,9 @@ export function App() {
     const [notifyPermission, setNotifyPermission] = useState<string>(() =>
         typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
     );
+    // Reminders are on only while this device really holds a push subscription,
+    // so the switch always reads the subscription instead of a saved flag.
+    const [remindersOn, setRemindersOn] = useState(false);
     // The colour lesson for the newest guess: anchored to its first tile.
     const [tip, setTip] = useState<{ row: number; index: number; text: string } | null>(null);
     const [installEvt, setInstallEvt] = useState<any>(null);
@@ -2194,10 +2197,55 @@ export function App() {
                     p_auth: json.keys.auth,
                 }),
             });
+            setRemindersOn(true);
+            say('التذكير مفعّل.', 'win');
         } catch {
             /* a refused or failed subscription just means no reminders */
+            setRemindersOn(false);
         }
-    }, [me.pid]);
+    }, [me.pid, say]);
+
+    // Turning the switch off drops the subscription in the browser and the row
+    // in push_subs, so nothing is left to send to.
+    const disableReminders = useCallback(async () => {
+        try {
+            const reg = await navigator.serviceWorker.ready;
+            const sub = await reg.pushManager.getSubscription();
+            if (sub) {
+                const endpoint = sub.endpoint;
+                await sub.unsubscribe();
+                await fetchWithTimeout(`${SCORES_API.url}/rest/v1/rpc/drop_push_sub`, {
+                    method: 'POST',
+                    headers: {
+                        apikey: SCORES_API.key,
+                        Authorization: `Bearer ${SCORES_API.key}`,
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ p_endpoint: endpoint }),
+                });
+            }
+            setRemindersOn(false);
+            say('التذكير اتقفل.', 'info');
+        } catch {
+            say('مش قادر أقفل التذكير دلوقتي. جرّب تاني.', 'bad');
+            syncReminders();
+        }
+    }, [say]);
+
+    // Whatever the browser actually holds wins over any stored state.
+    const syncReminders = useCallback(async () => {
+        if (!pushPossible()) return;
+        try {
+            const reg = await navigator.serviceWorker.ready;
+            const sub = await reg.pushManager.getSubscription();
+            setRemindersOn(!!sub);
+        } catch {
+            setRemindersOn(false);
+        }
+    }, []);
+    useEffect(() => {
+        syncReminders();
+    }, [syncReminders]);
 
     // Saving the name from the end-screen ask.
     const saveName = useCallback(() => {
@@ -3363,38 +3411,42 @@ export function App() {
                                 <p className="wg-modal-note">الاسم والكلية بيبانوا في لوحة الشرف، وتقدر تغيّرهم في أي وقت.</p>
 
                                 {notifyPermission !== 'unsupported' ? (
-                                    <button
-                                        type="button"
-                                        className="wg-set-row"
-                                        onClick={() => {
-                                            if (!pushPossible()) {
-                                                say('الإشعارات على آيفون بتشتغل بعد تثبيت اللعبة على الشاشة الرئيسية.', 'info');
-                                                return;
-                                            }
-                                            if (notifyPermission === 'denied') {
-                                                say('الإشعارات مقفولة من إعدادات المتصفح. افتح إعدادات الموقع وفعّل الإشعارات.', 'bad');
-                                                return;
-                                            }
-                                            if (notifyPermission === 'granted') {
+                                    <>
+                                        <button
+                                            type="button"
+                                            className={`wg-set-row${notifyPermission === 'denied' ? ' is-locked' : ''}`}
+                                            disabled={notifyPermission === 'denied'}
+                                            onClick={() => {
+                                                if (!pushPossible()) {
+                                                    say('الإشعارات على آيفون بتشتغل بعد تثبيت اللعبة على الشاشة الرئيسية.', 'info');
+                                                    return;
+                                                }
+                                                if (notifyPermission === 'denied') return;
+                                                if (remindersOn) {
+                                                    disableReminders();
+                                                    return;
+                                                }
                                                 enableReminders();
-                                                say('التذكير مفعّل.', 'win');
-                                                return;
-                                            }
-                                            enableReminders();
-                                        }}
-                                    >
-                                        <span className="wg-set-text">
-                                            <span>اشعار التذكير بكلمة اليوم</span>
-                                            <small className="wg-set-sub">علشان متضيعش سكورك</small>
-                                        </span>
-                                        <b>
-                                            {notifyPermission === 'granted'
-                                                ? 'مفعّل'
-                                                : notifyPermission === 'denied'
-                                                  ? 'مقفول من المتصفح'
-                                                  : 'مش مفعّل'}
-                                        </b>
-                                    </button>
+                                            }}
+                                        >
+                                            <span className="wg-set-text">
+                                                <span>اشعار التذكير بكلمة اليوم</span>
+                                                <small className="wg-set-sub">علشان متضيعش سكورك</small>
+                                            </span>
+                                            <b>
+                                                {notifyPermission === 'denied'
+                                                    ? 'مقفول من المتصفح'
+                                                    : remindersOn
+                                                      ? 'مفعّل'
+                                                      : 'مش مفعّل'}
+                                            </b>
+                                        </button>
+                                        {notifyPermission === 'denied' ? (
+                                            <p className="wg-modal-note">
+                                                الإشعارات مقفولة من إعدادات المتصفح. افتح إعدادات الموقع في كروم، فعّل الإشعارات، وبعدها ارجع هنا.
+                                            </p>
+                                        ) : null}
+                                    </>
                                 ) : null}
 
                                 <p className="wg-modal-sub">إحصائياتي</p>
