@@ -1251,6 +1251,42 @@ function markInstallSeen(): void {
     }
 }
 
+// Daily reminder subscription: asked once, after a win, never on a device it can't serve.
+const PUSH_KEY = 'kelma.push.v1';
+const VAPID_PUBLIC = 'BDnRPut0kuuLPJfdAXod-9KSBKxcqziMoPSn7CYkzVhYM2quokNS0ylki49e_XOutIUa9eJP-EIOY-sgBOcC7iY';
+
+function pushAsked(): boolean {
+    try {
+        return localStorage.getItem(PUSH_KEY) === '1';
+    } catch {
+        return true;
+    }
+}
+
+function markPushAsked(): void {
+    try {
+        localStorage.setItem(PUSH_KEY, '1');
+    } catch {
+        /* nothing to save */
+    }
+}
+
+function pushPossible(): boolean {
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) return false;
+    // iPhone only delivers pushes to an installed app, so never ask outside it.
+    const ios = /iPad|iPhone|iPod/.test(navigator.userAgent);
+    if (ios && !inStandalone()) return false;
+    return true;
+}
+
+function urlB64ToBytes(base64: string): Uint8Array {
+    const pad = '='.repeat((4 - (base64.length % 4)) % 4);
+    const raw = atob((base64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+    return out;
+}
+
 // Inside the installed app there is nothing to install, so the card stays away.
 function inStandalone(): boolean {
     try {
@@ -1464,6 +1500,7 @@ export function App() {
     const [installRow, setInstallRow] = useState(true);
     // The first-win invitation: a card, once per device, and only with a name.
     const [installCard, setInstallCard] = useState(false);
+    const [pushCard, setPushCard] = useState(false);
     // The colour lesson for the newest guess: anchored to its first tile.
     const [tip, setTip] = useState<{ row: number; index: number; text: string } | null>(null);
     const [installEvt, setInstallEvt] = useState<any>(null);
@@ -2038,6 +2075,10 @@ export function App() {
                     revealTimer.current = null;
                     setReveal(false);
                 }, 1200);
+                // One reminder ask, after a win, on a device that can actually take it.
+                if (!pushAsked() && pushPossible() && Notification.permission === 'default') {
+                    window.setTimeout(() => setPushCard(true), installCard ? 0 : 2600);
+                }
                 // First win, first card: it lands after the win strip clears, so it
                 // never covers the win itself. Without a name it waits for one.
                 if (!installSeen() && !inStandalone()) {
@@ -2056,6 +2097,42 @@ export function App() {
         },
         [answerDisplay, beep, me, writeProfile, writeProgress, say, state.hinted, today],
     );
+
+    const enableReminders = useCallback(async () => {
+        setPushCard(false);
+        markPushAsked();
+        try {
+            const permission = await Notification.requestPermission();
+            if (permission !== 'granted') return;
+            const reg = await navigator.serviceWorker.ready;
+            const existing = await reg.pushManager.getSubscription();
+            const sub =
+                existing ??
+                (await reg.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey: urlB64ToBytes(VAPID_PUBLIC),
+                }));
+            const json = sub.toJSON();
+            const pid = me.pid || '';
+            if (!pid || !json.endpoint || !json.keys) return;
+            await fetchWithTimeout(`${SCORES_API.url}/rest/v1/rpc/save_push_sub`, {
+                method: 'POST',
+                headers: {
+                    apikey: SCORES_API.key,
+                    Authorization: `Bearer ${SCORES_API.key}`,
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    p_pid: pid,
+                    p_endpoint: json.endpoint,
+                    p_p256dh: json.keys.p256dh,
+                    p_auth: json.keys.auth,
+                }),
+            });
+        } catch {
+            /* a refused or failed subscription just means no reminders */
+        }
+    }, [me.pid]);
 
     // Saving the name from the end-screen ask.
     const saveName = useCallback(() => {
@@ -2743,6 +2820,42 @@ export function App() {
                             window.setTimeout(() => askName(), 300);
                         }}
                     />
+                ) : null}
+
+                {pushCard ? (
+                    <>
+                        <div
+                            className="wg-pinv-scrim"
+                            onClick={() => {
+                                setPushCard(false);
+                                markPushAsked();
+                            }}
+                            aria-hidden="true"
+                        />
+                        <div className="wg-pinv" role="dialog" aria-label="تذكير كلمة النهاردة">
+                            <div className="wg-pinv-top">
+                                <img className="wg-pinv-icon" src="icon-192.png" alt="" width="44" height="44" />
+                                <div className="wg-pinv-text">
+                                    <p className="wg-pinv-title">نفكّرك بكلمة النهاردة؟</p>
+                                    <p className="wg-pinv-sub">إشعار واحد بالليل لو لسه مالعبتش. مش أكتر.</p>
+                                </div>
+                                <button
+                                    type="button"
+                                    className="wg-pinv-x"
+                                    aria-label="إغلاق"
+                                    onClick={() => {
+                                        setPushCard(false);
+                                        markPushAsked();
+                                    }}
+                                >
+                                    ×
+                                </button>
+                            </div>
+                            <button type="button" className="wg-pinv-cta" onClick={enableReminders}>
+                                فعّل التذكير
+                            </button>
+                        </div>
+                    </>
                 ) : null}
 
                 {installCard ? (
