@@ -944,10 +944,20 @@ function skippedDays(last: string, current: string): number {
     return last ? Math.max(0, Math.round((Date.parse(current) - Date.parse(last)) / 86400000) - 1) : 0;
 }
 
-function Tiles({ guess, marks }: { guess: string; marks?: Mark[] }) {
+function Tiles({ guess, marks, tip }: { guess: string; marks?: Mark[]; tip?: { index: number; text: string; onClose: () => void } }) {
     const letters = guess.padEnd(WORD_LENGTH, ' ').split('').slice(0, WORD_LENGTH);
     return (
         <div className="wg-row">
+            {tip ? (
+                <button
+                    type="button"
+                    className="wg-tip"
+                    style={{ '--tip-i': tip.index } as React.CSSProperties}
+                    onClick={tip.onClose}
+                >
+                    {tip.text}
+                </button>
+            ) : null}
             {letters.map((letter, index) => (
                 <div
                     key={index}
@@ -1298,6 +1308,37 @@ function markIntroSeen(): void {
     writeCookie(INTRO_COOKIE, '1');
 }
 
+// The colour lessons: one line each, taught once on this device.
+const TIPS_KEY = 'kelma.tips.v1';
+const TIP_TEXT: Record<string, string> = {
+    correct: 'الحرف ده صح وفي نفس مكانه.',
+    present: 'الحرف ده موجود في الكلمة، بس في مكان تاني.',
+    absent: 'الحرف ده مش في الكلمة خالص.',
+};
+
+function tipsSeen(): string[] {
+    try {
+        const raw = localStorage.getItem(TIPS_KEY);
+        const list = raw ? JSON.parse(raw) : [];
+        return Array.isArray(list) ? list : ['correct', 'present', 'absent'];
+    } catch {
+        // No storage: stay quiet rather than teach the same colour twice.
+        return ['correct', 'present', 'absent'];
+    }
+}
+
+function markTipSeen(colour: string): void {
+    try {
+        const list = tipsSeen();
+        if (!list.includes(colour)) {
+            list.push(colour);
+            localStorage.setItem(TIPS_KEY, JSON.stringify(list));
+        }
+    } catch {
+        /* nothing to save */
+    }
+}
+
 // Called on every profile write: an empty name never overwrites a saved one.
 function rememberName(name: string, pid?: string): void {
     const clean = (name || '').trim().slice(0, 40);
@@ -1423,12 +1464,21 @@ export function App() {
     const [installRow, setInstallRow] = useState(true);
     // The first-win invitation: a card, once per device, and only with a name.
     const [installCard, setInstallCard] = useState(false);
+    // The colour lesson for the newest guess: anchored to its first tile.
+    const [tip, setTip] = useState<{ row: number; index: number; text: string } | null>(null);
     const [installEvt, setInstallEvt] = useState<any>(null);
     const installWaitsForName = useRef(false);
     const openInstall = () => {
         markInstallSeen();
         setModal('install');
     };
+    // A lesson clears itself so it never sits in the way of the next guess.
+    useEffect(() => {
+        if (!tip) return;
+        const id = window.setTimeout(() => setTip(null), 6000);
+        return () => window.clearTimeout(id);
+    }, [tip]);
+
     // Chrome/Android hands the real install prompt over here; iPhone has no such API.
     useEffect(() => {
         const grab = (event: Event) => {
@@ -2125,6 +2175,16 @@ export function App() {
         }
         setError(null);
         const next = [...guesses, draft];
+        // One lesson per colour, in priority order, and only in the opening round.
+        if (word !== answer && next.length <= 4) {
+            const marks = scoreGuess(word, answer);
+            const seen = tipsSeen();
+            const colour = (['correct', 'present', 'absent'] as Mark[]).find((c) => !seen.includes(c) && marks.includes(c));
+            if (colour) {
+                markTipSeen(colour);
+                setTip({ row: next.length - 1, index: marks.indexOf(colour), text: TIP_TEXT[colour] });
+            }
+        }
         draftRef.current = '';
         setDraft('');
         if (word === answer) {
@@ -2548,7 +2608,11 @@ export function App() {
                                         key={isDraftRow ? `draft-${shake}` : index}
                                         className={isWinRow ? 'wg-win' : isDraftRow && shake ? 'wg-shake' : undefined}
                                     >
-                                        <Tiles guess={row.guess} marks={row.marks} />
+                                        <Tiles
+                                            guess={row.guess}
+                                            marks={row.marks}
+                                            tip={tip && tip.row === index ? { index: tip.index, text: tip.text, onClose: () => setTip(null) } : undefined}
+                                        />
                                     </div>
                                 );
                             })}

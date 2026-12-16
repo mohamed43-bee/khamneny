@@ -1174,3 +1174,44 @@ html, body { overflow-x: hidden; max-width: 100%; }
     color: var(--wg-ink);
 }
 .wg-pinv-steps svg { flex: 0 0 auto; color: var(--wg-ink-2); }
+
+/* First-round colour lesson: a callout above the guess, arrow on the tile. */
+.wg-row { position: relative; }
+.wg-tip {
+    position: absolute;
+    top: calc(100% + 9px);
+    inset-inline: 0;
+    z-index: 30;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 9px 12px;
+    border: 1px solid var(--wg-ink);
+    border-radius: 12px;
+    background: #0A2B27;
+    color: var(--wg-ink);
+    font-family: var(--wg-font);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.55;
+    text-align: center;
+    cursor: pointer;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.32);
+    animation: wg-tip-in 200ms ease-out both;
+}
+@keyframes wg-tip-in {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+.wg-tip::after {
+    content: '';
+    position: absolute;
+    bottom: 100%;
+    right: clamp(10%, calc((var(--tip-i, 0) + 0.5) * 20%), 90%);
+    width: 9px;
+    height: 9px;
+    margin-bottom: -5px;
+    background: #0A2B27;
+    border-top: 1px solid var(--wg-ink);
+    border-left: 1px solid var(--wg-ink);
+    transform: translateX(50%) rotate(45deg);
+}
