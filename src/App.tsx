@@ -2404,6 +2404,25 @@ export function App() {
         );
     };
 
+    // What the player has pinned down so far: greens by place, yellows unordered.
+    const known = useMemo(() => {
+        const green: string[] = new Array(WORD_LENGTH).fill('');
+        const yellow: string[] = [];
+        for (const row of gridRows) {
+            if (!row.marks) continue;
+            row.marks.forEach((mark, i) => {
+                const letter = row.guess[i];
+                if (!letter || letter === ' ') return;
+                if (mark === 'correct') green[i] = letter;
+                else if (mark === 'present' && !yellow.includes(letter)) yellow.push(letter);
+            });
+        }
+        return { green, yellows: yellow.filter((letter) => !green.includes(letter)) };
+    }, [gridRows]);
+    const knownEmpty = !known.green.some(Boolean) && known.yellows.length === 0;
+    // The words around the strip belong to the first round only.
+    const knownLabels = tipsSeen().length < 3;
+
     const showEnd = state.status !== 'playing' && !peek && !reveal;
 
     const askName = () => {
@@ -2573,7 +2592,10 @@ export function App() {
                         <div className="wg-end-actions">
                             <CopyButton text={shareText} label="شارك نتيجتك" />
                             <button type="button" className="wg-end-secondary" onClick={() => setPeek(true)}>
-                                شوف ترتيبك
+                                شوف حلّك
+                            </button>
+                            <button type="button" className="wg-end-secondary" onClick={() => setModal('board')}>
+                                شوف ترتيب
                             </button>
                             {TEST_MODE ? (
                                 <button type="button" className="wg-end-secondary" onClick={newRound}>
@@ -2617,6 +2639,37 @@ export function App() {
                                 );
                             })}
                         </div>
+
+                        {playing && !knownEmpty ? (
+                            <div className="wg-known">
+                                {knownLabels ? (
+                                    <div className="wg-known-head">
+                                        <span>اللي عرفته</span>
+                                        <span className="wg-known-sub">من محاولاتك</span>
+                                    </div>
+                                ) : null}
+                                <div className="wg-known-line">
+                                    {known.green.map((letter, index) =>
+                                        letter ? (
+                                            <span key={index} className="wg-known-t is-c">{letter}</span>
+                                        ) : (
+                                            <span key={index} className="wg-known-t is-e" aria-hidden="true" />
+                                        ),
+                                    )}
+                                </div>
+                                {knownLabels ? <p className="wg-known-lab">أخضر: في مكانه الصح</p> : null}
+                                {known.yellows.length ? (
+                                    <div className="wg-known-line">
+                                        {known.yellows.map((letter, index) => (
+                                            <span key={index} className="wg-known-t is-p">{letter}</span>
+                                        ))}
+                                    </div>
+                                ) : null}
+                                {knownLabels && known.yellows.length ? (
+                                    <p className="wg-known-lab">أصفر: في الكلمة بس مش في مكانه</p>
+                                ) : null}
+                            </div>
+                        ) : null}
 
                         {(playing || reveal) && (reveal || (wordLoaded && !firstHint)) ? (
                             <p className={`wg-answer-peek${reveal ? ' is-open' : ''}`} aria-hidden="true">

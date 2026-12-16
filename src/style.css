@@ -1216,3 +1216,34 @@ html, body { overflow-x: hidden; max-width: 100%; }
     border-left: 1px solid var(--wg-ink);
     transform: translateX(50%) rotate(45deg);
 }
+
+/* What the player already knows: greens in place, yellows unordered. */
+.wg-known {
+    margin: 8px 0 2px;
+    padding: 8px 10px;
+    border-radius: 16px;
+    background: #0A2B27;
+    border: 1px solid rgba(245, 218, 191, 0.22);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+}
+.wg-known-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.wg-known-head > span:first-child { font-size: 12.5px; font-weight: 800; color: var(--wg-ink); }
+.wg-known-sub { font-size: 10.5px; font-weight: 600; color: var(--wg-ink-2); }
+.wg-known-lab { margin: 2px 0 4px; font-size: 10px; font-weight: 700; color: var(--wg-ink-2); text-align: center; }
+.wg-known-line { display: flex; gap: 5px; justify-content: center; }
+.wg-known-line + .wg-known-line { margin-top: 6px; }
+.wg-known-t {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--wg-font);
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1;
+}
+.wg-known-t.is-c { background: rgb(62, 138, 86); color: rgb(255, 251, 242); }
+.wg-known-t.is-p { background: rgb(185, 139, 29); color: rgb(26, 18, 0); }
+.wg-known-t.is-e { background: transparent; border: 1px dashed rgba(245, 218, 191, 0.28); }
