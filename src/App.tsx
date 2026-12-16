@@ -2079,20 +2079,20 @@ export function App() {
                 if (!pushAsked() && pushPossible() && Notification.permission === 'default') {
                     window.setTimeout(() => setPushCard(true), installCard ? 0 : 2600);
                 }
-                // First win, first card: it lands after the win strip clears, so it
-                // never covers the win itself. Without a name it waits for one.
-                if (!installSeen() && !inStandalone()) {
-                    if (me.name) {
-                        window.setTimeout(() => {
-                            setInstallCard(true);
-                            setInstallRow(false);
-                        }, 1500);
-                    } else {
-                        installWaitsForName.current = true;
-                    }
-                }
             } else {
                 beep(LOSS);
+            }
+            // The install card follows the first finished round, won or lost: it
+            // lands after the result settles, and waits for a name if there is none.
+            if (!installSeen() && !inStandalone()) {
+                if (me.name) {
+                    window.setTimeout(() => {
+                        setInstallCard(true);
+                        setInstallRow(false);
+                    }, won ? 1500 : 900);
+                } else {
+                    installWaitsForName.current = true;
+                }
             }
         },
         [answerDisplay, beep, me, writeProfile, writeProgress, say, state.hinted, today],
