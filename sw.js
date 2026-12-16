@@ -15,11 +15,18 @@ self.addEventListener('push', (event) => {
     } catch {
         data = { body: event.data ? event.data.text() : '' };
     }
+    // Absolute URLs built from the worker's own scope: the icon and the badge
+    // must load even when the notification is shown from a cold worker.
+    const scope = self.registration.scope;
+    const iconUrl = new URL('icon-192.png', scope).href;
+    const badgeUrl = new URL('badge-96.png', scope).href;
     event.waitUntil(
         self.registration.showNotification(data.title || 'خمنني', {
             body: data.body || '',
-            icon: 'icon-192.png',
-            badge: 'icon-192.png',
+            icon: iconUrl,
+            // Monochrome white-on-transparent: Android tints this one, so a
+            // full-colour image here shows up as an empty white circle.
+            badge: badgeUrl,
             dir: 'rtl',
             lang: 'ar',
             tag: 'kelma-daily',
