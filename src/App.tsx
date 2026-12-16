@@ -1311,9 +1311,9 @@ function markIntroSeen(): void {
 // The colour lessons: one line each, taught once on this device.
 const TIPS_KEY = 'kelma.tips.v1';
 const TIP_TEXT: Record<string, string> = {
-    correct: 'الحرف ده صح وفي نفس مكانه.',
-    present: 'الحرف ده موجود في الكلمة، بس في مكان تاني.',
-    absent: 'الحرف ده مش في الكلمة خالص.',
+    correct: 'الحرف ده صح، وفي نفس مكانه في الكلمة المطلوبة.',
+    present: 'الحرف ده موجود في الكلمة المطلوبة، بس في مكان تاني.',
+    absent: 'الحرف ده مش في الكلمة المطلوبة خالص.',
 };
 
 function tipsSeen(): string[] {
