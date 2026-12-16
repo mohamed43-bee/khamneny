@@ -898,6 +898,8 @@ body { color: #F5DABF; }
     font-weight: 700;
     text-align: start;
 }
+.wg-set-text { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+.wg-set-sub { font-size: 11px; font-weight: 600; line-height: 1.45; color: rgba(245,218,191,0.72); }
 .wg-set-row b {
     font-size: 12px;
     font-weight: 700;
@@ -1247,3 +1249,20 @@ html, body { overflow-x: hidden; max-width: 100%; }
 .wg-known-t.is-c { background: rgb(62, 138, 86); color: rgb(255, 251, 242); }
 .wg-known-t.is-p { background: rgb(185, 139, 29); color: rgb(26, 18, 0); }
 .wg-known-t.is-e { background: transparent; border: 1px dashed rgba(245, 218, 191, 0.28); }
+
+/* The reminder asks from the middle of the screen, like a real modal. */
+.wg-pinv.is-center {
+    inset: 0;
+    height: fit-content;
+    margin: auto;
+    width: min(calc(100% - 32px), 380px);
+    padding: 18px 16px;
+    border-radius: 20px;
+    border-bottom: 1px solid var(--wg-line);
+    z-index: 71;
+    animation: wg-pinv-pop 220ms ease-out both;
+}
+@keyframes wg-pinv-pop {
+    from { opacity: 0; transform: scale(0.96); }
+    to { opacity: 1; transform: scale(1); }
+}

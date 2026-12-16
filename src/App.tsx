@@ -3383,7 +3383,10 @@ export function App() {
                                             enableReminders();
                                         }}
                                     >
-                                        <span>تذكير كلمة النهاردة</span>
+                                        <span className="wg-set-text">
+                                            <span>اشعار التذكير بكلمة اليوم</span>
+                                            <small className="wg-set-sub">علشان متضيعش سكورك</small>
+                                        </span>
                                         <b>
                                             {notifyPermission === 'granted'
                                                 ? 'مفعّل'
