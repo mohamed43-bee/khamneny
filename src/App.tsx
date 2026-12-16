@@ -1287,6 +1287,29 @@ function urlB64ToBytes(base64: string): Uint8Array {
     return out;
 }
 
+// Once the game has ever run as an installed app on this device, it is installed.
+const INSTALLED_KEY = 'kelma.installed.v1';
+
+function installedBefore(): boolean {
+    try {
+        return localStorage.getItem(INSTALLED_KEY) === '1';
+    } catch {
+        return false;
+    }
+}
+
+function markInstalled(): void {
+    try {
+        localStorage.setItem(INSTALLED_KEY, '1');
+    } catch {
+        /* nothing to save */
+    }
+}
+
+function isAppleMobile(): boolean {
+    return /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && 'ontouchend' in document);
+}
+
 // Inside the installed app there is nothing to install, so the card stays away.
 function inStandalone(): boolean {
     try {
@@ -1501,6 +1524,10 @@ export function App() {
     // The first-win invitation: a card, once per device, and only with a name.
     const [installCard, setInstallCard] = useState(false);
     const [pushCard, setPushCard] = useState(false);
+    const pushAfterInstall = useRef(false);
+    const [notifyPermission, setNotifyPermission] = useState<string>(() =>
+        typeof Notification === 'undefined' ? 'unsupported' : Notification.permission,
+    );
     // The colour lesson for the newest guess: anchored to its first tile.
     const [tip, setTip] = useState<{ row: number; index: number; text: string } | null>(null);
     const [installEvt, setInstallEvt] = useState<any>(null);
@@ -1515,6 +1542,20 @@ export function App() {
         const id = window.setTimeout(() => setTip(null), 6000);
         return () => window.clearTimeout(id);
     }, [tip]);
+
+    // A run from the home-screen icon proves the app is installed: remember it for good.
+    useEffect(() => {
+        if (inStandalone()) markInstalled();
+        const related = (navigator as any).getInstalledRelatedApps;
+        if (typeof related === 'function') {
+            related
+                .call(navigator)
+                .then((apps: unknown[]) => {
+                    if (Array.isArray(apps) && apps.length > 0) markInstalled();
+                })
+                .catch(() => undefined);
+        }
+    }, []);
 
     // Chrome/Android hands the real install prompt over here; iPhone has no such API.
     useEffect(() => {
@@ -2001,6 +2042,28 @@ export function App() {
         return best;
     }, [guesses, answer]);
 
+    // The reminder card shows at most twice per device, then stops for good.
+    const pushShownEnough = useCallback(() => {
+        try {
+            return Number(localStorage.getItem('kelma.push.n') || '0') >= 2;
+        } catch {
+            return true;
+        }
+    }, []);
+    const showPushCard = useCallback(() => {
+        if (pushShownEnough()) return;
+        try {
+            localStorage.setItem('kelma.push.n', String(Number(localStorage.getItem('kelma.push.n') || '0') + 1));
+        } catch {
+            /* nothing to save */
+        }
+        setPushCard(true);
+    }, [pushShownEnough]);
+    const closePushCard = useCallback(() => {
+        setPushCard(false);
+        markPushAsked();
+    }, []);
+
     const finish = useCallback(
         (won: boolean, usedGuesses: string[]) => {
             const attempts = usedGuesses.length;
@@ -2075,24 +2138,25 @@ export function App() {
                     revealTimer.current = null;
                     setReveal(false);
                 }, 1200);
-                // One reminder ask, after a win, on a device that can actually take it.
-                if (!pushAsked() && pushPossible() && Notification.permission === 'default') {
-                    window.setTimeout(() => setPushCard(true), installCard ? 0 : 2600);
-                }
             } else {
                 beep(LOSS);
             }
-            // The install card follows the first finished round, won or lost: it
-            // lands after the result settles, and waits for a name if there is none.
-            if (!installSeen() && !inStandalone()) {
-                if (me.name) {
-                    window.setTimeout(() => {
-                        setInstallCard(true);
-                        setInstallRow(false);
-                    }, won ? 1500 : 900);
-                } else {
-                    installWaitsForName.current = true;
-                }
+            // After a round the cards take turns: the install card first, then the
+            // reminder once it is gone. Neither can cancel the other.
+            const wantsInstall =
+                !installSeen() && !inStandalone() && !installedBefore() && (Boolean(installEvt) || isAppleMobile());
+            const wantsPush = !pushAsked() && !pushShownEnough() && pushPossible() && Notification.permission === 'default';
+            if (wantsInstall && !me.name) {
+                installWaitsForName.current = true;
+                if (wantsPush) pushAfterInstall.current = true;
+            } else if (wantsInstall) {
+                if (wantsPush) pushAfterInstall.current = true;
+                window.setTimeout(() => {
+                    setInstallCard(true);
+                    setInstallRow(false);
+                }, won ? 1500 : 900);
+            } else if (wantsPush) {
+                window.setTimeout(() => showPushCard(), 1200);
             }
         },
         [answerDisplay, beep, me, writeProfile, writeProgress, say, state.hinted, today],
@@ -2103,6 +2167,7 @@ export function App() {
         markPushAsked();
         try {
             const permission = await Notification.requestPermission();
+            setNotifyPermission(permission);
             if (permission !== 'granted') return;
             const reg = await navigator.serviceWorker.ready;
             const existing = await reg.pushManager.getSubscription();
@@ -2826,13 +2891,10 @@ export function App() {
                     <>
                         <div
                             className="wg-pinv-scrim"
-                            onClick={() => {
-                                setPushCard(false);
-                                markPushAsked();
-                            }}
+                            onClick={closePushCard}
                             aria-hidden="true"
                         />
-                        <div className="wg-pinv" role="dialog" aria-label="تذكير كلمة النهاردة">
+                        <div className="wg-pinv is-center" role="dialog" aria-label="تذكير كلمة النهاردة">
                             <div className="wg-pinv-top">
                                 <img className="wg-pinv-icon" src="icon-192.png" alt="" width="44" height="44" />
                                 <div className="wg-pinv-text">
@@ -2843,10 +2905,7 @@ export function App() {
                                     type="button"
                                     className="wg-pinv-x"
                                     aria-label="إغلاق"
-                                    onClick={() => {
-                                        setPushCard(false);
-                                        markPushAsked();
-                                    }}
+                                    onClick={closePushCard}
                                 >
                                     ×
                                 </button>
@@ -2865,6 +2924,10 @@ export function App() {
                         onClick={() => {
                             setInstallCard(false);
                             markInstallSeen();
+                            if (pushAfterInstall.current) {
+                                pushAfterInstall.current = false;
+                                window.setTimeout(() => showPushCard(), 600);
+                            }
                         }}
                         aria-hidden="true"
                     />
@@ -2882,6 +2945,10 @@ export function App() {
                                 onClick={() => {
                                     setInstallCard(false);
                                     markInstallSeen();
+                                    if (pushAfterInstall.current) {
+                                        pushAfterInstall.current = false;
+                                        window.setTimeout(() => showPushCard(), 600);
+                                    }
                                 }}
                             >
                                 ×
@@ -3294,6 +3361,38 @@ export function App() {
                                     احفظ
                                 </button>
                                 <p className="wg-modal-note">الاسم والكلية بيبانوا في لوحة الشرف، وتقدر تغيّرهم في أي وقت.</p>
+
+                                {notifyPermission !== 'unsupported' ? (
+                                    <button
+                                        type="button"
+                                        className="wg-set-row"
+                                        onClick={() => {
+                                            if (!pushPossible()) {
+                                                say('الإشعارات على آيفون بتشتغل بعد تثبيت اللعبة على الشاشة الرئيسية.', 'info');
+                                                return;
+                                            }
+                                            if (notifyPermission === 'denied') {
+                                                say('الإشعارات مقفولة من إعدادات المتصفح. افتح إعدادات الموقع وفعّل الإشعارات.', 'bad');
+                                                return;
+                                            }
+                                            if (notifyPermission === 'granted') {
+                                                enableReminders();
+                                                say('التذكير مفعّل.', 'win');
+                                                return;
+                                            }
+                                            enableReminders();
+                                        }}
+                                    >
+                                        <span>تذكير كلمة النهاردة</span>
+                                        <b>
+                                            {notifyPermission === 'granted'
+                                                ? 'مفعّل'
+                                                : notifyPermission === 'denied'
+                                                  ? 'مقفول من المتصفح'
+                                                  : 'مش مفعّل'}
+                                        </b>
+                                    </button>
+                                ) : null}
 
                                 <p className="wg-modal-sub">إحصائياتي</p>
                                 <div className="wg-statgrid">
