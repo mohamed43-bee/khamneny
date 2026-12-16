@@ -2629,12 +2629,21 @@ export function App() {
                 ) : null}
 
                 {installCard ? (
+                    <>
+                    <div
+                        className="wg-pinv-scrim"
+                        onClick={() => {
+                            setInstallCard(false);
+                            markInstallSeen();
+                        }}
+                        aria-hidden="true"
+                    />
                     <div className="wg-pinv" role="dialog" aria-label="تثبيت اللعبة">
                         <div className="wg-pinv-top">
                             <img className="wg-pinv-icon" src="icon-192.png" alt="" width="44" height="44" />
                             <div className="wg-pinv-text">
                                 <p className="wg-pinv-title">ثبّت «خمنني»</p>
-                                <p className="wg-pinv-sub">كلمة النهاردة توصلك كل يوم من غير ما تدوّر على اللينك.</p>
+                                <p className="wg-pinv-sub">كلمة النهاردة توصلك كل يوم من غير ما تفتح المتصفح.</p>
                             </div>
                             <button
                                 type="button"
@@ -2680,6 +2689,7 @@ export function App() {
                             </ol>
                         )}
                     </div>
+                    </>
                 ) : null}
 
                 {toast ? (
