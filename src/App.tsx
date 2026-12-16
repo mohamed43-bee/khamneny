@@ -1241,6 +1241,16 @@ function markInstallSeen(): void {
     }
 }
 
+// Inside the installed app there is nothing to install, so the card stays away.
+function inStandalone(): boolean {
+    try {
+        if (window.matchMedia('(display-mode: standalone)').matches) return true;
+    } catch {
+        /* no matchMedia */
+    }
+    return Boolean((navigator as any).standalone);
+}
+
 // The name is the one thing a player should never type twice on the same device.
 // localStorage can be cleared by a browser clean-up or an eviction, so the name
 // and the device id are mirrored in a cookie and read back from it.
@@ -1411,10 +1421,31 @@ export function App() {
     const nameDismissed = useRef(false);
     // The install row on the results screen, the same on a win and on a loss.
     const [installRow, setInstallRow] = useState(true);
+    // The first-win invitation: a card, once per device, and only with a name.
+    const [installCard, setInstallCard] = useState(false);
+    const [installEvt, setInstallEvt] = useState<any>(null);
+    const installWaitsForName = useRef(false);
     const openInstall = () => {
         markInstallSeen();
         setModal('install');
     };
+    // Chrome/Android hands the real install prompt over here; iPhone has no such API.
+    useEffect(() => {
+        const grab = (event: Event) => {
+            event.preventDefault();
+            setInstallEvt(event);
+        };
+        const done = () => {
+            markInstallSeen();
+            setInstallCard(false);
+        };
+        window.addEventListener('beforeinstallprompt', grab);
+        window.addEventListener('appinstalled', done);
+        return () => {
+            window.removeEventListener('beforeinstallprompt', grab);
+            window.removeEventListener('appinstalled', done);
+        };
+    }, []);
     const [lbTab, setLbTab] = useState<'all' | 'colleges'>('all');
     const [boardAll, setBoardAll] = useState<AllTimeRow[] | null>(null);
     const [boardToday, setBoardToday] = useState<TodayRow[] | null>(null);
@@ -1957,6 +1988,18 @@ export function App() {
                     revealTimer.current = null;
                     setReveal(false);
                 }, 1200);
+                // First win, first card: it lands after the win strip clears, so it
+                // never covers the win itself. Without a name it waits for one.
+                if (!installSeen() && !inStandalone()) {
+                    if (me.name) {
+                        window.setTimeout(() => {
+                            setInstallCard(true);
+                            setInstallRow(false);
+                        }, 1500);
+                    } else {
+                        installWaitsForName.current = true;
+                    }
+                }
             } else {
                 beep(LOSS);
             }
@@ -2025,6 +2068,14 @@ export function App() {
         }
         flushPending(name);
         syncDrafts(name, college);
+        // A player who won without a name gets the card the first time they add one here.
+        if (installWaitsForName.current && !installSeen() && !inStandalone()) {
+            installWaitsForName.current = false;
+            window.setTimeout(() => {
+                setInstallCard(true);
+                setInstallRow(false);
+            }, 900);
+        }
     }, [nameDraft, collegeDraft, me, writeProfile, flushPending, syncDrafts]);
 
     // «حذف بياناتي»: his rows on the server go, and this device forgets him.
@@ -2575,6 +2626,60 @@ export function App() {
                             window.setTimeout(() => askName(), 300);
                         }}
                     />
+                ) : null}
+
+                {installCard ? (
+                    <div className="wg-pinv" role="dialog" aria-label="تثبيت اللعبة">
+                        <div className="wg-pinv-top">
+                            <img className="wg-pinv-icon" src="icon-192.png" alt="" width="44" height="44" />
+                            <div className="wg-pinv-text">
+                                <p className="wg-pinv-title">ثبّت «خمنني»</p>
+                                <p className="wg-pinv-sub">كلمة النهاردة توصلك كل يوم من غير ما تدوّر على اللينك.</p>
+                            </div>
+                            <button
+                                type="button"
+                                className="wg-pinv-x"
+                                aria-label="إغلاق"
+                                onClick={() => {
+                                    setInstallCard(false);
+                                    markInstallSeen();
+                                }}
+                            >
+                                ×
+                            </button>
+                        </div>
+                        {installEvt ? (
+                            <button
+                                type="button"
+                                className="wg-pinv-cta"
+                                onClick={async () => {
+                                    const evt = installEvt;
+                                    setInstallCard(false);
+                                    markInstallSeen();
+                                    try {
+                                        await evt.prompt();
+                                        await evt.userChoice;
+                                    } catch {
+                                        /* the browser may refuse; nothing else to do */
+                                    }
+                                }}
+                            >
+                                تثبيت اللعبة
+                            </button>
+                        ) : (
+                            <ol className="wg-pinv-steps">
+                                <li>
+                                    <span>دوس على زرار المشاركة في سفاري</span>
+                                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                        <path d="M12 3v12" />
+                                        <path d="m8 7 4-4 4 4" />
+                                        <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7" />
+                                    </svg>
+                                </li>
+                                <li>اختار «إضافة إلى الشاشة الرئيسية»</li>
+                            </ol>
+                        )}
+                    </div>
                 ) : null}
 
                 {toast ? (
